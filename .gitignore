@@ -1,0 +1,21 @@
+# Node
+node_modules/
+dist/
+*.local
+.env
+!.env.example
+
+# .NET
+bin/
+obj/
+*.user
+appsettings.*.local.json
+
+# Uploads written by the local file storage
+apps/api/src/CourseBridge.Api/wwwroot/uploads/
+
+# Editors / OS
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.DS_Store

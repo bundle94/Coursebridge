@@ -1,0 +1,31 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: coursebridge-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: coursebridge
+      POSTGRES_USER: coursebridge
+      POSTGRES_PASSWORD: coursebridge
+    ports:
+      - '5432:5432'
+    volumes:
+      - coursebridge-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U coursebridge -d coursebridge']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # Catches outgoing mail in development so the registration OTP can be read in a browser.
+  # Web UI on http://localhost:8025, SMTP on 1025.
+  mailpit:
+    image: axllent/mailpit:latest
+    container_name: coursebridge-mailpit
+    restart: unless-stopped
+    ports:
+      - '8025:8025'
+      - '1025:1025'
+
+volumes:
+  coursebridge-pgdata:

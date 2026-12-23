@@ -1,0 +1,30 @@
+{
+  "name": "coursebridge",
+  "private": true,
+  "version": "0.1.0",
+  "description": "CourseBridge - an edtech platform with courses, live classes and creator chat.",
+  "workspaces": [
+    "apps/web"
+  ],
+  "engines": {
+    "node": ">=20.19"
+  },
+  "scripts": {
+    "dev": "npm-run-all --parallel dev:api dev:web",
+    "dev:web": "npm run dev --workspace apps/web",
+    "dev:api": "dotnet watch run --project apps/api/src/CourseBridge.Api",
+    "build": "npm-run-all build:api build:web",
+    "build:web": "npm run build --workspace apps/web",
+    "build:api": "dotnet build apps/api/CourseBridge.sln -c Release",
+    "typecheck": "npm run typecheck --workspace apps/web",
+    "lint": "npm run lint --workspace apps/web",
+    "db:up": "docker compose -f infra/docker-compose.yml up -d",
+    "db:down": "docker compose -f infra/docker-compose.yml down",
+    "db:reset": "docker compose -f infra/docker-compose.yml down -v && docker compose -f infra/docker-compose.yml up -d",
+    "db:migrate": "dotnet ef database update --project apps/api/src/CourseBridge.Infrastructure --startup-project apps/api/src/CourseBridge.Api",
+    "db:migration": "dotnet ef migrations add --project apps/api/src/CourseBridge.Infrastructure --startup-project apps/api/src/CourseBridge.Api --output-dir Persistence/Migrations"
+  },
+  "devDependencies": {
+    "npm-run-all": "^4.1.5"
+  }
+}
