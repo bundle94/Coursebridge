@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { Star } from 'lucide-react'
 import { Avatar } from '../../components/ui/Avatar'
 import { Badge } from '../../components/ui/Badge'
-import { StarRating } from '../../components/ui/StarRating'
 import { Skeleton } from '../../components/ui/Skeleton'
 import { coursesApi } from '../../api/endpoints'
-import { shortDate } from '../../lib/format'
+import { money, shortDate } from '../../lib/format'
 import type { CourseRecommendation } from '../../lib/types'
 
 /**
@@ -51,7 +51,7 @@ export function NewForYou() {
         <table className="w-full min-w-[620px] text-left">
           <thead>
             <tr className="border-y border-line bg-canvas">
-              {['Creator', 'Category', 'Name', 'Rating', 'Enrolled'].map((heading) => (
+              {['Creator', 'Category', 'Name', 'Fee', 'Rating', 'Enrolled'].map((heading) => (
                 <th
                   key={heading}
                   scope="col"
@@ -102,20 +102,31 @@ export function NewForYou() {
                         to={`/app/courses/${course.slug}`}
                         className="text-[14px] font-medium text-ink underline-offset-2 hover:text-teal-700 hover:underline"
                       >
-                        {course.title}
+                        <span className="text-[12.5px]">{course.title}</span>
                       </Link>
+                    </td>
+
+                    <td className="px-4 py-3">
+                      <span className="text-[12.5px] text-ink-faint">
+                        {course.isFree ? 'Free' : money(course.price, course.currency)}
+                      </span>
                     </td>
 
                     <td className="px-4 py-3">
                       {course.reviewCount === 0 ? (
                         <span className="text-[13px] text-ink-faint">—</span>
                       ) : (
-                        <span className="flex items-center gap-1.5 whitespace-nowrap">
-                          <StarRating value={course.averageRating ?? 0} size="xs" />
+                        /* One star and the score, as on the browse cards. The five-star
+                           row and the review count were both restating the figure beside
+                           them, in a column that has little width to spare. */
+                        <span
+                          className="flex items-center gap-1 whitespace-nowrap"
+                          title={`${(course.averageRating ?? 0).toFixed(1)} from ${course.reviewCount} ${course.reviewCount === 1 ? 'review' : 'reviews'}`}
+                        >
+                          <Star className="h-4 w-4 fill-amber-400 text-amber-400" />
                           <span className="text-[12.5px] font-semibold text-ink-muted">
                             {(course.averageRating ?? 0).toFixed(1)}
                           </span>
-                          <span className="text-[12.5px] text-ink-faint">({course.reviewCount})</span>
                         </span>
                       )}
                     </td>

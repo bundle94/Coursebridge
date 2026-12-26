@@ -36,6 +36,17 @@ public class Course
     public Guid? ReviewedById { get; set; }
     public User? ReviewedBy { get; set; }
 
+    /// <summary>
+    /// Hand-picked for the promo slot. When any course is flagged, the slot draws only
+    /// from those; with none flagged it falls back to the recommender, so the feature
+    /// starts working without anyone having to curate anything.
+    /// </summary>
+    public bool IsPromoted { get; set; }
+
+    /// <summary>Promo slot delivery, counted the same way adverts are.</summary>
+    public long PromoImpressions { get; set; }
+    public long PromoClicks { get; set; }
+
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
     public DateTimeOffset UpdatedAt { get; set; } = DateTimeOffset.UtcNow;
 
@@ -193,4 +204,66 @@ public class DailyWatch
     public Course Course { get; set; } = null!;
 
     public int Seconds { get; set; }
+}
+
+/// <summary>
+/// A video advert booked by an administrator, shown around lessons.
+///
+/// Distinct from a course promo, which is the platform advertising its own catalogue:
+/// this is third-party creative with a booking window, and it is only ever served to
+/// viewers inside that window.
+/// </summary>
+public class Advert
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+
+    /// <summary>Internal name for the booking, e.g. "Coca-Cola summer". Not shown to viewers.</summary>
+    public string Title { get; set; } = null!;
+
+    /// <summary>Who the advert is for. Shown to viewers, so they know it is an advert.</summary>
+    public string Advertiser { get; set; } = null!;
+
+    public string VideoUrl { get; set; } = null!;
+    public int DurationSeconds { get; set; }
+
+    /// <summary>Where "Learn more" goes. Null means the advert is not clickable.</summary>
+    public string? ClickThroughUrl { get; set; }
+
+    /// <summary>The booking window. Inclusive of the start, exclusive of the end.</summary>
+    public DateTimeOffset StartsAt { get; set; }
+    public DateTimeOffset EndsAt { get; set; }
+
+    /// <summary>
+    /// A manual switch independent of the dates, so a booking can be pulled immediately
+    /// without destroying the record of when it was meant to run.
+    /// </summary>
+    public bool IsActive { get; set; } = true;
+
+    /// <summary>
+    /// When true the viewer must watch this one to the end - no skip control appears.
+    /// Per advert rather than a platform setting: it is a property of what was sold.
+    /// </summary>
+    public bool NotSkippable { get; set; }
+
+    /// <summary>
+    /// How much of the rotation this advert takes. Selection is random among everything
+    /// live, weighted by this, so a 3 is drawn three times as often as a 1. Deliberately
+    /// a share rather than an order: a strict ranking would mean the top booking takes
+    /// every slot and nothing else ever runs.
+    /// </summary>
+    public int Priority { get; set; } = 1;
+
+    /// <summary>
+    /// Counters rather than a row per view. An impression table would answer questions
+    /// nobody here is asking yet, and would grow by one row per lesson start.
+    /// </summary>
+    public long Impressions { get; set; }
+    public long Clicks { get; set; }
+
+    public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
+    public Guid? CreatedById { get; set; }
+    public User? CreatedBy { get; set; }
+
+    /// <summary>Whether this advert may be served right now.</summary>
+    public bool IsLive(DateTimeOffset now) => IsActive && StartsAt <= now && EndsAt > now;
 }

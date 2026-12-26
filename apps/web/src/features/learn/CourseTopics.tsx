@@ -49,11 +49,11 @@ export function CourseTopics({ enrolled }: { enrolled: EnrolledCourse[] }) {
   }, [enrolled])
 
   // One topic is not a breakdown; a ring of a single colour says nothing a sentence cannot.
-  if (slices.length < 2) return null
+  if (slices.length < 1) return null
 
   return (
     <div className="card p-5">
-      <h3 className="mb-4 font-display text-[15px] font-semibold text-ink">Course topics</h3>
+      <h3 className="mb-4 font-display text-[15px] font-semibold text-ink">Course categories</h3>
       <DonutChart
         slices={slices}
         size={140}

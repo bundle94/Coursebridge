@@ -273,6 +273,69 @@ public record WatchSeriesEntryDto(string Category, int[] Seconds);
 
 public record WatchSeriesDto(string[] Labels, WatchSeriesEntryDto[] Series, int TotalSeconds);
 
+/// <summary>A course being promoted between lessons, and how long before it can be skipped.</summary>
+public record PromoDto(CourseListItemDto Course, string Reason, int SkipAfterSeconds);
+
+/// <summary>A booked video advert as the player needs it. No booking detail leaks here.</summary>
+public record AdvertPlaybackDto(
+    Guid Id,
+    string Advertiser,
+    string VideoUrl,
+    int DurationSeconds,
+    string? ClickThroughUrl,
+    int SkipAfterSeconds,
+    /// <summary>No skip control at all; the advert must play out.</summary>
+    bool NotSkippable);
+
+/// <summary>
+/// What to show around a lesson: a booked video advert, a course promo, or neither.
+/// One endpoint rather than two, so the client does not have to know the precedence.
+/// </summary>
+public record AdBreakDto(AdvertPlaybackDto? Advert, PromoDto? Promo);
+
+/// <summary>One advert as the admin console lists it, booking detail and counters included.</summary>
+public record AdvertDto(
+    Guid Id,
+    string Title,
+    string Advertiser,
+    string VideoUrl,
+    int DurationSeconds,
+    string? ClickThroughUrl,
+    DateTimeOffset StartsAt,
+    DateTimeOffset EndsAt,
+    bool IsActive,
+    bool NotSkippable,
+    int Priority,
+    /// <summary>Scheduled, Live, Ended or Off - derived, never stored.</summary>
+    string Status,
+    long Impressions,
+    long Clicks,
+    DateTimeOffset CreatedAt);
+
+public record UpsertAdvertRequest
+{
+    [Required, MaxLength(200)] public string Title { get; init; } = null!;
+    [Required, MaxLength(120)] public string Advertiser { get; init; } = null!;
+    [Required, MaxLength(1000)] public string VideoUrl { get; init; } = null!;
+    public int DurationSeconds { get; init; }
+    [MaxLength(2000)] public string? ClickThroughUrl { get; init; }
+    [Required] public DateTimeOffset StartsAt { get; init; }
+    [Required] public DateTimeOffset EndsAt { get; init; }
+    public bool IsActive { get; init; } = true;
+    public bool NotSkippable { get; init; }
+    [Range(1, 10)] public int Priority { get; init; } = 1;
+}
+
+/// <summary>A course as the promo-curation screen lists it, with its slot performance.</summary>
+public record PromotedCourseDto(
+    Guid Id,
+    string Title,
+    string Category,
+    string CreatorName,
+    bool IsPromoted,
+    long PromoImpressions,
+    long PromoClicks);
+
 // ---- Recommendations ----
 
 /// <summary>

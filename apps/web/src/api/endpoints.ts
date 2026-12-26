@@ -11,7 +11,7 @@ import type {
   EnrolmentFilter, EnrolmentSort, LearningStats, MyLearning, CourseRecommendation,
   AdminReview, AdminUserDetail, PayoutSummary,
   Report, ReportReason, ReportStatus, ReportTarget,
-  WatchRange, WatchSeries, MessageSearchHit, BlockedUser,
+  WatchRange, WatchSeries, MessageSearchHit, BlockedUser, AdBreak, Advert, PromotedCourse,
 } from '../lib/types'
 
 // ---------------------------------------------------------------- auth
@@ -171,6 +171,16 @@ export const coursesApi = {
   recommendations: (idOrSlug: string, take = 3) =>
     http.get<CourseRecommendation[]>(`/api/courses/${idOrSlug}/recommendations`, { params: { take } })
       .then((r) => r.data),
+
+  /**
+   * The promo to show around a lesson, if any. Returns null on 204 - the server decides
+   * whether this viewer sees promos at all.
+   */
+  adBreak: (courseId: string, lessonId: string) =>
+    http.get<AdBreak | ''>('/api/promos/next', { params: { courseId, lessonId } })
+      .then((r) => (r.status === 204 || !r.data ? null : (r.data as AdBreak))),
+
+  recordAdvertClick: (advertId: string) => http.post(`/api/promos/adverts/${advertId}/click`),
 
   /** New courses matched to the signed-in student, newest first where the signals tie. */
   forYou: (take = 10) =>
@@ -354,6 +364,34 @@ export const uploadsApi = {
 
   /** A PDF attached to a chat message. Open to anyone in a conversation, unlike `pdf`. */
   chatFile: (file: File) => upload('/api/uploads/chat-file', file, file.name),
+}
+
+export const advertsApi = {
+  all: () => http.get<Advert[]>('/api/admin/adverts').then((r) => r.data),
+  create: (body: AdvertForm) => http.post<Advert>('/api/admin/adverts', body).then((r) => r.data),
+  update: (id: string, body: AdvertForm) =>
+    http.put<Advert>(`/api/admin/adverts/${id}`, body).then((r) => r.data),
+  remove: (id: string) => http.delete(`/api/admin/adverts/${id}`),
+
+  coursePromos: () =>
+    http.get<PromotedCourse[]>('/api/admin/course-promos').then((r) => r.data),
+  setPromoted: (courseId: string, promoted: boolean) =>
+    http.post(`/api/admin/course-promos/${courseId}`, promoted, {
+      headers: { 'Content-Type': 'application/json' },
+    }),
+}
+
+export interface AdvertForm {
+  title: string
+  advertiser: string
+  videoUrl: string
+  durationSeconds: number
+  clickThroughUrl?: string | null
+  startsAt: string
+  endsAt: string
+  isActive: boolean
+  notSkippable: boolean
+  priority: number
 }
 
 export const configApi = {

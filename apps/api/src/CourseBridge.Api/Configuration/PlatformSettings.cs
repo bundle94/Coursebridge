@@ -62,6 +62,11 @@ public static class SettingKeys
     public const string ExtraProfileDetailsDismissible = "profile.extra_details_dismissible";
     public const string ExtraProfileDetailsReaskHours = "profile.extra_details_reask_hours";
 
+    // Course promos shown between lessons
+    public const string PromosEnabled = "promos.enabled";
+    public const string PromoSkipSeconds = "promos.skip_after_seconds";
+    public const string PromoEveryNLessons = "promos.every_n_lessons";
+
     // Free-tier limits (0 means unlimited)
     public const string FreeStudentEnrolmentLimit = "limits.free_student_enrolments";
     public const string FreeCreatorPublishedLimit = "limits.free_creator_published_courses";
@@ -119,6 +124,21 @@ public static class SettingCatalogue
             "When on, changing a published course's lessons or description takes it off the "
             + "catalogue and sends it back for review. Students already enrolled keep their access.",
             SettingKind.Toggle, 0, 0, 1),
+
+        new(SettingKeys.PromosEnabled, "Course promos", "Show course promos",
+            "When on, students on the Free plan are shown another course on the platform "
+            + "before a lesson and between lessons. Paying students never see them, and "
+            + "a course is never promoted to someone already enrolled in it.",
+            SettingKind.Toggle, 0, 0, 1),
+        new(SettingKeys.PromoSkipSeconds, "Course promos", "Skippable after",
+            "How long before the skip button appears. Zero lets it be skipped immediately.",
+            SettingKind.Integer, 5, 0, 30, "sec",
+            DependsOn: SettingKeys.PromosEnabled),
+        new(SettingKeys.PromoEveryNLessons, "Course promos", "Show every",
+            "1 promotes on every lesson, 3 on every third. Counted by the lesson's position "
+            + "in the course, so the same lessons carry the promo each time through.",
+            SettingKind.Integer, 3, 1, 20, "lessons",
+            DependsOn: SettingKeys.PromosEnabled),
 
         new(SettingKeys.PlatformCommissionPercent, "Money", "Platform commission",
             "Share of each paid enrolment the platform keeps; the rest is credited to the creator.",

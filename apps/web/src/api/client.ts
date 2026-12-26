@@ -25,6 +25,23 @@ export const onSessionExpired = (handler: () => void) => {
 
 http.interceptors.request.use((config) => {
   if (accessToken) config.headers.Authorization = `Bearer ${accessToken}`
+
+  /*
+   * Axios sets a JSON content type for objects and arrays but not for a bare primitive -
+   * it sends `true` or `42` with no type at all, and ASP.NET answers 415 because no input
+   * formatter claims it. Several endpoints take a single [FromBody] bool, so the body is
+   * exactly the case axios leaves untyped. Setting it here rather than at each call site
+   * means the next such endpoint cannot quietly inherit the bug.
+   */
+  const body = config.data
+  const primitive =
+    body !== undefined && body !== null && typeof body !== 'object' && typeof body !== 'string'
+
+  if (primitive && !config.headers['Content-Type']) {
+    config.headers['Content-Type'] = 'application/json'
+    config.data = JSON.stringify(body)
+  }
+
   return config
 })
 

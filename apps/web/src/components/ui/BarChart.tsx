@@ -68,8 +68,20 @@ export function BarChart({
 
         <div className="relative min-w-0 flex-1" style={{ height }}>
           <div className="absolute inset-0 flex flex-col justify-between" aria-hidden>
-            {ticks.map((t) => (
-              <div key={t} className="h-px w-full bg-line" />
+            {/*
+              Reversed, so the lines run high to low like the labels beside them - and so
+              the zero line lands at the bottom where a baseline belongs. Only one border
+              style class is ever emitted: border-dashed and border-solid both set
+              border-style, and which wins is stylesheet order, not class order.
+            */}
+            {[...ticks].reverse().map((t) => (
+              <div
+                key={t}
+                className={cn(
+                  'w-full border-t border-line',
+                  t === 0 ? 'border-solid' : 'border-dashed',
+                )}
+              />
             ))}
           </div>
 
@@ -88,9 +100,14 @@ export function BarChart({
 
                   return (
                     <div
+                      /*key={s.key}
+                      className={cn(
+                        'w-full max-w-[32px] rounded-t-[4px] transition-opacity duration-150',
+                        hovered !== null && hovered !== i && 'opacity-60',
+                      )}*/
                       key={s.key}
                       className={cn(
-                        'w-full max-w-[22px] rounded-t-[4px] transition-opacity duration-150',
+                        'w-full max-w-[32px] transition-opacity duration-150',
                         hovered !== null && hovered !== i && 'opacity-60',
                       )}
                       style={{
@@ -164,23 +181,29 @@ export function BarChart({
       </div>
 
       {/* Nothing is labelled on the marks, so keep the values reachable. */}
-      <table className="sr-only">
-        <caption>Values by period</caption>
-        <thead>
-          <tr>
-            <th scope="col">Period</th>
-            {series.map((s) => <th key={s.key} scope="col">{s.label}</th>)}
-          </tr>
-        </thead>
-        <tbody>
-          {labels.map((label, i) => (
-            <tr key={label + i}>
-              <th scope="row">{titles?.[i] ?? label}</th>
-              {series.map((s) => <td key={s.key}>{s.values[i] ?? 0}</td>)}
+      {/* Wrapped, not classed directly: a table ignores sr-only's width/height of 1px
+          (a table never shrinks below its min-content width), so an absolutely
+          positioned one keeps its full intrinsic size and stretches the document's
+          scroll area - a page that scrolls to nothing. A div honours both. */}
+      <div className="sr-only">
+        <table>
+          <caption>Values by period</caption>
+          <thead>
+            <tr>
+              <th scope="col">Period</th>
+              {series.map((s) => <th key={s.key} scope="col">{s.label}</th>)}
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {labels.map((label, i) => (
+              <tr key={label + i}>
+                <th scope="row">{titles?.[i] ?? label}</th>
+                {series.map((s) => <td key={s.key}>{s.values[i] ?? 0}</td>)}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   )
 }

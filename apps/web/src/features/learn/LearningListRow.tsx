@@ -7,7 +7,14 @@ import { relativeTime } from '../../lib/format'
 import type { EnrolledCourse } from '../../lib/types'
 
 /** One enrolment as a compact row. Shared by the My learning list and the overview drawer. */
-export function LearningListRow({ item }: { item: EnrolledCourse }) {
+export function LearningListRow({
+  item,
+  onNavigate,
+}: {
+  item: EnrolledCourse
+  /** Called when a link in the row is followed - the drawer uses it to close itself. */
+  onNavigate?: () => void
+}) {
   const done = item.state.percentComplete === 100
 
   return (
@@ -23,6 +30,7 @@ export function LearningListRow({ item }: { item: EnrolledCourse }) {
       <div className="min-w-0 flex-1">
         <Link
           to={`/app/courses/${item.course.slug}`}
+          onClick={onNavigate}
           className="truncate text-[14.5px] font-medium text-ink underline-offset-2 hover:text-teal-700 hover:underline"
         >
           {item.course.title}
@@ -73,7 +81,11 @@ export function LearningListRow({ item }: { item: EnrolledCourse }) {
       {done ? (
         <span className="shrink-0 text-[12.5px] font-medium text-teal-700">Complete</span>
       ) : item.state.nextLessonId ? (
-        <Link to={`/app/courses/${item.course.id}/learn/${item.state.nextLessonId}`} className="shrink-0">
+        <Link
+          to={`/app/courses/${item.course.id}/learn/${item.state.nextLessonId}`}
+          onClick={onNavigate}
+          className="shrink-0"
+        >
           <Button variant="secondary" size="sm" icon={<PlayCircle className="h-3.5 w-3.5" />}>
             {item.state.lessonsCompleted > 0 ? 'Resume' : 'Start'}
           </Button>

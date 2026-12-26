@@ -263,6 +263,25 @@ public class ReportConfiguration : IEntityTypeConfiguration<Report>
     }
 }
 
+public class AdvertConfiguration : IEntityTypeConfiguration<Advert>
+{
+    public void Configure(EntityTypeBuilder<Advert> e)
+    {
+        e.ToTable("adverts");
+        e.HasKey(x => x.Id);
+        e.Property(x => x.Title).HasMaxLength(200).IsRequired();
+        e.Property(x => x.Advertiser).HasMaxLength(120).IsRequired();
+        e.Property(x => x.VideoUrl).HasMaxLength(1000).IsRequired();
+        e.Property(x => x.ClickThroughUrl).HasMaxLength(2000);
+
+        e.HasOne(x => x.CreatedBy).WithMany()
+            .HasForeignKey(x => x.CreatedById).OnDelete(DeleteBehavior.SetNull);
+
+        // Serving asks "what is running now", which is this index.
+        e.HasIndex(x => new { x.IsActive, x.StartsAt, x.EndsAt });
+    }
+}
+
 public class DailyWatchConfiguration : IEntityTypeConfiguration<DailyWatch>
 {
     public void Configure(EntityTypeBuilder<DailyWatch> e)

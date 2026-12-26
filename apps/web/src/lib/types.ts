@@ -712,6 +712,60 @@ export interface Report {
   reportsOnTarget: number
 }
 
+export interface AdvertPlayback {
+  id: string
+  advertiser: string
+  videoUrl: string
+  durationSeconds: number
+  clickThroughUrl?: string | null
+  skipAfterSeconds: number
+  /** No skip control at all; the advert must play out. */
+  notSkippable: boolean
+}
+
+/** What to show around a lesson: a booked advert, a course promo, or neither. */
+export interface AdBreak {
+  advert?: AdvertPlayback | null
+  promo?: Promo | null
+}
+
+export interface PromotedCourse {
+  id: string
+  title: string
+  category: string
+  creatorName: string
+  isPromoted: boolean
+  promoImpressions: number
+  promoClicks: number
+}
+
+export type AdvertStatus = 'Scheduled' | 'Live' | 'Ended' | 'Off'
+
+export interface Advert {
+  id: string
+  title: string
+  advertiser: string
+  videoUrl: string
+  durationSeconds: number
+  clickThroughUrl?: string | null
+  startsAt: string
+  endsAt: string
+  isActive: boolean
+  notSkippable: boolean
+  priority: number
+  status: AdvertStatus
+  impressions: number
+  clicks: number
+  createdAt: string
+}
+
+export interface Promo {
+  course: CourseListItem
+  reason: string
+  /** Seconds before the skip control appears. Zero means immediately skippable. */
+  skipAfterSeconds: number
+}
+
 export interface CourseRecommendation {
   course: CourseListItem
   /** Why this was suggested, in words, so it reads as help rather than an advert. */

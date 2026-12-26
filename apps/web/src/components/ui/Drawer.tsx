@@ -20,6 +20,7 @@ export function Drawer({
   title,
   description,
   children,
+  footer,
   widthPercent = 40,
   minWidth = 380,
 }: {
@@ -28,6 +29,12 @@ export function Drawer({
   title: string
   description?: string
   children: React.ReactNode
+  /**
+   * Pinned below the scrolling body - actions stay put however long the form is. Kept
+   * out of `children` deliberately: inside the scroll area they would sit under the fold
+   * on a tall form, which is exactly where someone looks for Save and does not find it.
+   */
+  footer?: React.ReactNode
   /** Share of the viewport width, applied from the `sm` breakpoint up. */
   widthPercent?: number
   /** Floor in pixels, so the panel stays usable on a small laptop. */
@@ -87,8 +94,12 @@ export function Drawer({
               </button>
             </header>
 
-            {/* Only the body scrolls, so the header stays put on a long list. */}
+            {/* Only the body scrolls, so the header and footer stay put on a long list. */}
             <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">{children}</div>
+
+            {footer && (
+              <div className="shrink-0 border-t border-line bg-surface px-6 py-4">{footer}</div>
+            )}
           </motion.aside>
         </div>
       )}

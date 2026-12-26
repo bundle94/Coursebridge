@@ -76,6 +76,7 @@ export function DeactivateAccount() {
       <Modal
         open={open}
         onClose={() => !busy && setOpen(false)}
+        size="lg"
         title="Deactivate your account?"
         description="Confirm with your password to continue."
       >

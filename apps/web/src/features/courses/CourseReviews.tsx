@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Filter, Star, Trash2, X } from 'lucide-react'
+import { Star, Trash2, X } from 'lucide-react'
 import { Button } from '../../components/ui/Button'
 import { InfoTooltip } from '../../components/ui/InfoTooltip'
 import { Skeleton } from '../../components/ui/Skeleton'
@@ -242,7 +242,7 @@ export function CourseReviews({
       {/* Active filter - stated plainly, because hiding rows looks like losing them */}
       {starFilter !== null && (
         <div className="mb-3 flex flex-wrap items-center gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3">
-          <Filter className="h-4 w-4 shrink-0 text-amber-700" aria-hidden />
+          {/*<Filter className="h-4 w-4 shrink-0 text-amber-700" aria-hidden />*/}
           <p className="min-w-0 flex-1 text-[13.5px] text-amber-900">
             <span className="font-semibold">Filtered to {starFilter}-star reviews.</span>{' '}
             Showing {total} of {summary.count}. The others are hidden, not deleted.

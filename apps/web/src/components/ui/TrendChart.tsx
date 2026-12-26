@@ -95,10 +95,19 @@ export function TrendChart({
           onMouseLeave={() => setHovered(null)}
         >
           <div className="absolute inset-0 flex flex-col justify-between" aria-hidden>
-            {ticks.map((t) => (
+            {/*
+              Reversed, so the lines run high to low like the labels beside them - and so
+              the zero line lands at the bottom where a baseline belongs. Only one border
+              style class is ever emitted: border-dashed and border-solid both set
+              border-style, and which wins is stylesheet order, not class order.
+            */}
+            {[...ticks].reverse().map((t) => (
               <div
                 key={t}
-                className={cn('w-full border-t border-dashed border-line', t === 0 && 'border-solid')}
+                className={cn(
+                  'w-full border-t border-line',
+                  t === 0 ? 'border-solid' : 'border-dashed',
+                )}
               />
             ))}
           </div>
@@ -246,23 +255,29 @@ export function TrendChart({
       </div>
 
       {/* The curve carries no printed values, so keep them reachable. */}
-      <table className="sr-only">
-        <caption>Values by period</caption>
-        <thead>
-          <tr>
-            <th scope="col">Period</th>
-            {series.map((s) => <th key={s.key} scope="col">{s.label}</th>)}
-          </tr>
-        </thead>
-        <tbody>
-          {labels.map((label, i) => (
-            <tr key={label + i}>
-              <th scope="row">{label}</th>
-              {series.map((s) => <td key={s.key}>{formatValue(s.values[i] ?? 0)}</td>)}
+      {/* Wrapped, not classed directly: a table ignores sr-only's width/height of 1px
+          (a table never shrinks below its min-content width), so an absolutely
+          positioned one keeps its full intrinsic size and stretches the document's
+          scroll area - a page that scrolls to nothing. A div honours both. */}
+      <div className="sr-only">
+        <table>
+          <caption>Values by period</caption>
+          <thead>
+            <tr>
+              <th scope="col">Period</th>
+              {series.map((s) => <th key={s.key} scope="col">{s.label}</th>)}
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {labels.map((label, i) => (
+              <tr key={label + i}>
+                <th scope="row">{label}</th>
+                {series.map((s) => <td key={s.key}>{formatValue(s.values[i] ?? 0)}</td>)}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   )
 }

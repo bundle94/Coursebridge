@@ -177,7 +177,7 @@ export function CourseDetailPage() {
               <a href="#reviews" className="inline-flex items-center gap-1.5 transition hover:text-white">
                 <StarRating value={rating.average ?? 0} size="sm" />
                 <span className="font-semibold text-white">{(rating.average ?? 0).toFixed(1)}</span>
-                <span>({rating.count})</span>
+                {/*<span>({rating.count})</span>*/}
               </a>
             )}
           </div>
@@ -281,7 +281,7 @@ export function CourseDetailPage() {
                           ? 'bg-teal-600 text-white'
                           : locked
                             ? 'bg-sunken text-ink-faint'
-                            : 'bg-teal-50 text-teal-700',
+                            : 'bg-teal-100 text-teal-700',
                       )}
                     >
                       {done ? <Check className="h-4 w-4" /> : locked ? <Lock className="h-3.5 w-3.5" /> : index + 1}

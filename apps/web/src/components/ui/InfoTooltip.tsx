@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { HelpCircle } from 'lucide-react'
+import { Link } from 'react-router-dom'
 import { cn } from '../../lib/cn'
 
 /**
@@ -18,6 +19,7 @@ export function InfoTooltip({
   trigger,
   placement = 'top',
   align = 'right',
+  action,
 }: {
   title: string
   children: React.ReactNode
@@ -34,6 +36,12 @@ export function InfoTooltip({
   /** Which side the panel opens on. Below, where opening upwards would leave the pane. */
   placement?: 'top' | 'bottom'
   align?: 'left' | 'right'
+  /**
+   * A way out of the explanation. The panel stays open while the pointer is inside it,
+   * so the link is reachable - a tooltip that vanishes on the way to its own button
+   * would be worse than having no button.
+   */
+  action?: { label: string; to: string }
 }) {
   const [open, setOpen] = useState(false)
   const id = useId()
@@ -92,6 +100,16 @@ export function InfoTooltip({
         >
           <span className="block font-display text-[14px] font-semibold text-white">{title}</span>
           <span className="mt-1 block text-[13px] leading-relaxed text-white/75">{children}</span>
+
+          {action && (
+            <Link
+              to={action.to}
+              className="mt-3 inline-flex h-9 items-center justify-center rounded-xl bg-amber-500
+                         px-4 text-[13.5px] font-medium text-white transition hover:bg-amber-600"
+            >
+              {action.label}
+            </Link>
+          )}
         </span>
       )}
     </span>

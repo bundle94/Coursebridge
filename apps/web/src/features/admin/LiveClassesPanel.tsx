@@ -22,7 +22,7 @@ import type { LiveClass } from '../../lib/types'
 export function LiveClassesPanel() {
   const [classes, setClasses] = useState<LiveClass[] | null>(null)
   const [refreshing, setRefreshing] = useState(false)
-  const { format: zoned, timeZone } = useZonedTime()
+  const { timeZone } = useZonedTime()
 
   const load = async (announce = false) => {
     if (announce) setRefreshing(true)
@@ -82,7 +82,7 @@ export function LiveClassesPanel() {
           {live.length > 0 && (
             <Section title="Happening now" count={live.length}>
               {live.map((c) => (
-                <Row key={c.id} liveClass={c} when={zoned(c.scheduledFor)} />
+                <Row key={c.id} liveClass={c} timeZone={timeZone} />
               ))}
             </Section>
           )}
@@ -90,7 +90,7 @@ export function LiveClassesPanel() {
           {upcoming.length > 0 && (
             <Section title="Coming up" count={upcoming.length}>
               {upcoming.map((c) => (
-                <Row key={c.id} liveClass={c} when={zoned(c.scheduledFor)} />
+                <Row key={c.id} liveClass={c} timeZone={timeZone} />
               ))}
             </Section>
           )}
@@ -122,12 +122,30 @@ function Section({
   )
 }
 
-function Row({ liveClass, when }: { liveClass: LiveClass; when: string }) {
+function Row({ liveClass, timeZone }: { liveClass: LiveClass; timeZone?: string }) {
   const isLive = liveClass.status === 'Live'
   const present = liveClass.presentParticipants.length
 
+  const start = new Date(liveClass.scheduledFor)
+  const zoned = (options: Intl.DateTimeFormatOptions) =>
+    start.toLocaleString('en-US', { ...options, ...(timeZone ? { timeZone } : {}) })
+
+  // Split so the chip can stack the clock over the meridiem, as the overview calendar does.
+  const [clockPart, meridiem] = zoned({ hour: '2-digit', minute: '2-digit', hour12: true }).split(' ')
+
+  // This list spans many days, unlike the calendar's single-day view, so the date has to
+  // stay in the meta line - the chip alone would not say which day.
+  const day = zoned({ weekday: 'short', day: 'numeric', month: 'short' })
+
   return (
     <li className="flex flex-wrap items-center gap-4 border-b border-line px-5 py-3.5 last:border-0">
+      <span className="flex h-11 w-12 shrink-0 flex-col items-center justify-center rounded-lg bg-sunken leading-none">
+        <span className="text-[12px] font-semibold tabular-nums text-ink">{clockPart}</span>
+        <span className="mt-0.5 text-[9.5px] font-semibold uppercase tracking-wide text-ink-faint">
+          {meridiem}
+        </span>
+      </span>
+
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2">
           <p className="truncate text-[14px] font-medium text-ink">{liveClass.title}</p>
@@ -141,13 +159,13 @@ function Row({ liveClass, when }: { liveClass: LiveClass; when: string }) {
           )}
         </div>
         <p className="truncate text-[12.5px] text-ink-faint">
-          {liveClass.courseTitle} · {when} · {liveClass.durationMinutes} min
+          {liveClass.courseTitle} · {day} · {liveClass.durationMinutes} min
           {isLive && ` · ${present} ${present === 1 ? 'person' : 'people'} in the room`}
         </p>
       </div>
 
       <div className="flex items-center gap-2.5">
-        <Avatar name={liveClass.hostName} src={liveClass.hostAvatarUrl} size="xs" />
+        <Avatar name={liveClass.hostName} src={liveClass.hostAvatarUrl} size="md" />
         <span className="hidden text-[12.5px] text-ink-muted sm:inline">{liveClass.hostName}</span>
       </div>
 

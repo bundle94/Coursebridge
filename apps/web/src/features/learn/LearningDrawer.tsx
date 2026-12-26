@@ -138,7 +138,7 @@ export function LearningDrawer() {
           {/* No divider class: each row draws its own bottom border. */}
           <ul className="mt-2">
             {data.items.map((item) => (
-              <LearningListRow key={item.course.id} item={item} />
+              <LearningListRow key={item.course.id} item={item} onNavigate={onClose} />
             ))}
           </ul>
         </>

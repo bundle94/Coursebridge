@@ -16,11 +16,13 @@ const PdfReader = lazy(() =>
 import { coursesApi, enrollmentsApi } from '../api/endpoints'
 import { toApiError } from '../api/client'
 import { resolveMedia } from '../lib/media'
+import { CoursePromo } from '../features/courses/CoursePromo'
+import { VideoAd } from '../features/courses/VideoAd'
 import { toast } from '../store/toast'
 import { usePreferences } from '../store/preferences'
 import { clock } from '../lib/format'
 import { cn } from '../lib/cn'
-import type { CourseDetail, EnrollmentState, Lesson } from '../lib/types'
+import type { AdBreak, CourseDetail, EnrollmentState, Lesson } from '../lib/types'
 
 
 
@@ -105,6 +107,39 @@ export function LearnPage() {
     [courseId, lesson],
   )
 
+  /**
+   * The course promo for this lesson, if the server says there is one.
+   *
+   * Fetched once per lesson and used for both placements - before the video, and in the
+   * gap before the next lesson. The same promo serves both so a student is not shown two
+   * different courses a few minutes apart.
+   */
+  const [promo, setPromo] = useState<{ lessonId: string; value: AdBreak | null } | null>(null)
+  const [preRollDone, setPreRollDone] = useState(false)
+  const [interstitial, setInterstitial] = useState(false)
+
+  useEffect(() => {
+    if (!courseId || !lessonId) return
+    let active = true
+    void coursesApi
+      .adBreak(courseId, lessonId)
+      .then((value) => active && setPromo({ lessonId, value }))
+      .catch(() => active && setPromo({ lessonId, value: null }))
+    return () => {
+      active = false
+    }
+  }, [courseId, lessonId])
+
+  // Only trust a promo fetched for the lesson on screen. The explicit null check matters:
+  // on /learn with no lesson in the URL both sides are undefined, and an optional-chained
+  // comparison alone would call that a match and then read through a null promo.
+  const adBreak = promo !== null && lessonId !== undefined && promo.lessonId === lessonId
+    ? promo.value
+    : null
+  // A break is worth showing only if it actually carries something.
+  const lessonPromo = adBreak?.advert || adBreak?.promo ? adBreak : null
+  const showPreRoll = !!lessonPromo && !preRollDone
+
   // Autoplay runs on a visible countdown rather than jumping instantly, so someone who
   // wants to re-watch the ending, or read the worksheet, can stop it.
   const [countdown, setCountdown] = useState<number | null>(null)
@@ -122,14 +157,25 @@ export function LearnPage() {
     return () => clearTimeout(timer)
   }, [countdown, next, courseId, navigate])
 
-  // A new lesson cancels any countdown left over from the last one.
+  // A new lesson cancels any countdown left over from the last one, and starts its own
+  // promo state from scratch.
   useEffect(() => {
     setCountdown(null)
+    setPreRollDone(false)
+    setInterstitial(false)
   }, [lessonId])
 
   const finishLesson = async () => {
     if (!lesson) return
     await recordProgress(lesson.durationSeconds, true)
+
+    // A promo between lessons only makes sense when there is a next lesson to go to -
+    // otherwise it is not between anything, it is just an advert at the end.
+    if (lessonPromo && next) {
+      setInterstitial(true)
+      return
+    }
+
     if (autoplayNext && next) setCountdown(5)
   }
 
@@ -205,7 +251,48 @@ export function LearnPage() {
         <div className="min-w-0">
           {lesson ? (
             <>
-              {lesson.videoUrl ? (
+              {/* Between lessons: shown in the player's place once this one ends. */}
+              {interstitial && lessonPromo ? (
+                lessonPromo.advert ? (
+                  <VideoAd
+                    advert={lessonPromo.advert}
+                    label="Between lessons"
+                    doneLabel={next ? 'Continue' : 'Close'}
+                    onDone={() => {
+                      setInterstitial(false)
+                      if (next) navigate(`/app/courses/${courseId}/learn/${next.id}`)
+                    }}
+                  />
+                ) : (
+                  <CoursePromo
+                    promo={lessonPromo.promo!}
+                    label="Up next"
+                    doneLabel={next ? `Continue to ${next.title}` : 'Continue'}
+                    onDone={() => {
+                      setInterstitial(false)
+                      if (next) navigate(`/app/courses/${courseId}/learn/${next.id}`)
+                    }}
+                  />
+                )
+              ) : showPreRoll && lesson.videoUrl ? (
+                /* Before the lesson. Only where there is a video to delay - a text
+                   lesson has nothing to roll in front of. */
+                lessonPromo!.advert ? (
+                  <VideoAd
+                    advert={lessonPromo!.advert!}
+                    label="Before this lesson"
+                    doneLabel="Skip ad"
+                    onDone={() => setPreRollDone(true)}
+                  />
+                ) : (
+                  <CoursePromo
+                    promo={lessonPromo!.promo!}
+                    label="Before this lesson"
+                    doneLabel="Skip to the lesson"
+                    onDone={() => setPreRollDone(true)}
+                  />
+                )
+              ) : lesson.videoUrl ? (
                 <LessonPlayer
                   key={lesson.id}
                   src={resolveMedia(lesson.videoUrl)}

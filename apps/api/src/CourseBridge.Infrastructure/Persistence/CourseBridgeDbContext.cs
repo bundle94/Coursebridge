@@ -23,6 +23,7 @@ public class CourseBridgeDbContext(DbContextOptions<CourseBridgeDbContext> optio
     public DbSet<DailyWatch> DailyWatch => Set<DailyWatch>();
     public DbSet<UserBlock> UserBlocks => Set<UserBlock>();
     public DbSet<ChatRead> ChatReads => Set<ChatRead>();
+    public DbSet<Advert> Adverts => Set<Advert>();
     public DbSet<Course> Courses => Set<Course>();
     public DbSet<Lesson> Lessons => Set<Lesson>();
     public DbSet<LessonResource> LessonResources => Set<LessonResource>();

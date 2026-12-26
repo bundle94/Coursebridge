@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { Eye, EyeOff, Search, ShieldCheck, UserCheck, UserX } from 'lucide-react'
+import {
+  Banknote, BookOpen, CreditCard, Search, ShieldCheck, Users,
+} from 'lucide-react'
 import { PageHeader } from '../components/AppShell'
 import { Avatar } from '../components/ui/Avatar'
 import { Badge, TierBadge } from '../components/ui/Badge'
@@ -9,6 +11,10 @@ import { Select } from '../components/ui/Select'
 import { Skeleton } from '../components/ui/Skeleton'
 import { Pagination } from '../components/ui/Pagination'
 import { BarChart } from '../components/ui/BarChart'
+import { StatTile } from '../components/ui/StatTile'
+import { TrendChart } from '../components/ui/TrendChart'
+import { InfoTooltip } from '../components/ui/InfoTooltip'
+import { Switch } from '../components/ui/Switch'
 import { DonutChart } from '../components/ui/DonutChart'
 import { PlansTab } from '../features/admin/PlansTab'
 import { PermissionsPanel } from '../features/admin/PermissionsPanel'
@@ -16,6 +22,7 @@ import { SettingsPanel } from '../features/admin/SettingsPanel'
 import { CategoriesPanel } from '../features/admin/CategoriesPanel'
 import { ChangeLogPanel } from '../features/admin/ChangeLogPanel'
 import { ModerationPanel } from '../features/admin/ModerationPanel'
+import { AdvertsPanel } from '../features/admin/AdvertsPanel'
 import { LiveClassesPanel } from '../features/admin/LiveClassesPanel'
 import { ReviewsPanel } from '../features/admin/ReviewsPanel'
 import { ReportsPanel } from '../features/admin/ReportsPanel'
@@ -30,7 +37,7 @@ import type {
   AdminUser, CourseListItem, PlatformStats, SignupRange, SignupSeries, SubscriptionTier, UserRole,
 } from '../lib/types'
 
-type Tab = 'overview' | 'users' | 'courses' | 'live' | 'reviews' | 'reports' | 'payouts' | 'plans' | 'config' | 'review'
+type Tab = 'overview' | 'users' | 'courses' | 'live' | 'reviews' | 'reports' | 'payouts' | 'plans' | 'adverts' | 'config' | 'review'
 
 const TABS: { key: Tab; label: string }[] = [
   { key: 'overview', label: 'Overview' },
@@ -42,6 +49,7 @@ const TABS: { key: Tab; label: string }[] = [
   { key: 'reviews', label: 'Reviews' },
   { key: 'payouts', label: 'Payouts' },
   { key: 'plans', label: 'Plans' },
+  { key: 'adverts', label: 'Adverts' },
   { key: 'config', label: 'Configuration' },
 ]
 
@@ -92,6 +100,7 @@ export function AdminPage() {
       {tab === 'reports' && <ReportsPanel />}
       {tab === 'payouts' && <PayoutsPanel />}
       {tab === 'plans' && <PlansTab />}
+      {tab === 'adverts' && <AdvertsPanel />}
       {tab === 'config' && <ConfigTab />}
     </div>
   )
@@ -115,35 +124,53 @@ function OverviewTab() {
   if (!stats) {
     return (
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        {Array.from({ length: 8 }).map((_, i) => (
+        {Array.from({ length: 4 }).map((_, i) => (
           <Skeleton key={i} className="h-24 w-full rounded-2xl" />
         ))}
       </div>
     )
   }
 
+  const subscribers = stats.activeProSubs + stats.activeUltimateSubs
+  const monthly = stats.proMonthlyRevenue + stats.ultimateMonthlyRevenue
+
+  /*
+   * Four tiles, one row. The headline number is the total and the breakdown sits in the
+   * hint: eight tiles meant the reader had to add Students and Creators together
+   * themselves to get the number the first tile already showed.
+   */
   const tiles = [
-    { label: 'Total users', value: stats.totalUsers.toString(), hint: 'all roles' },
-    { label: 'Students', value: stats.students.toString(), hint: 'learner accounts' },
-    { label: 'Creators', value: stats.creators.toString(), hint: 'publishing accounts' },
-    { label: 'Published courses', value: stats.publishedCourses.toString(), hint: 'in the catalogue' },
-    { label: 'Enrolments', value: stats.enrollments.toString(), hint: 'all time' },
     {
-      label: 'Pro subscriptions',
-      value: stats.activeProSubs.toString(),
-      hint: `currently active · ${money(stats.proMonthlyRevenue, stats.currency)}/mo`,
+      icon: <Users className="h-7 w-7" />,
+      tone: 'teal' as const,
+      label: 'Users',
+      value: stats.totalUsers.toString(),
+      hint: `${stats.students} students · ${stats.creators} creators`,
     },
     {
-      label: 'Ultimate subscriptions',
-      value: stats.activeUltimateSubs.toString(),
-      hint: `currently active · ${money(stats.ultimateMonthlyRevenue, stats.currency)}/mo`,
+      icon: <BookOpen className="h-7 w-7" />,
+      tone: 'sky' as const,
+      label: 'Published courses',
+      value: stats.publishedCourses.toString(),
+      hint: 'in the catalogue',
     },
     {
+      icon: <CreditCard className="h-7 w-7" />,
+      tone: 'violet' as const,
+      label: 'Subscriptions',
+      value: subscribers.toString(),
+      hint: `${stats.activeProSubs} Pro · ${stats.activeUltimateSubs} Ultimate · ${money(monthly, stats.currency)}/mo`,
+    },
+    {
+      icon: <Banknote className="h-7 w-7" />,
+      tone: 'amber' as const,
       label: 'Course revenue',
-      value: money(stats.grossRevenue),
-      // Named precisely: this is what enrolments brought in, not the catalogue's list value,
-      // and it excludes subscription income entirely.
-      hint: 'from paid enrolments, excl. subscriptions',
+      // Named precisely: this is what enrolments brought in, not the catalogue's list
+      // value, and it excludes subscription income entirely.
+      value: money(stats.grossRevenue, stats.currency),
+      // "Course revenue" already says this is not subscription income, so the hint
+      // spends its width on the enrolment count instead - the longer wording clipped.
+      hint: `from ${stats.enrollments} paid enrolments`,
     },
   ]
 
@@ -151,13 +178,14 @@ function OverviewTab() {
     <>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {tiles.map((tile) => (
-          <div key={tile.label} className="card p-5">
-            <p className="text-[12px] font-medium uppercase tracking-wide text-ink-faint">{tile.label}</p>
-            <p className="mt-2 font-display text-[26px] font-semibold tracking-tight text-ink">
-              {tile.value}
-            </p>
-            <p className="text-[12.5px] text-ink-faint">{tile.hint}</p>
-          </div>
+          <StatTile
+            key={tile.label}
+            icon={tile.icon}
+            tone={tile.tone}
+            label={tile.label}
+            value={tile.value}
+            hint={tile.hint}
+          />
         ))}
       </div>
 
@@ -167,17 +195,12 @@ function OverviewTab() {
         <RangeTabs value={range} onChange={setRange} label="Chart time range" />
       </div>
 
-      <div className="mt-3 grid gap-4 lg:grid-cols-2">
+      {/* Not equal halves: the activity chart carries seven buckets of paired bars and
+          wants the width, while the roles ring needs only enough for a 140px circle and
+          its legend. */}
+      <div className="mt-3 grid gap-4 lg:grid-cols-[2.1fr_1fr]">
         <ActivityCard series={series} range={range} />
         <RolesCard series={series} />
-      </div>
-
-      <div className="mt-6 flex items-start gap-4 rounded-2xl border border-teal-200 bg-teal-50/60 p-5">
-        <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-teal-700" />
-        <p className="text-[14px] leading-relaxed text-teal-900">
-          Permissions come from the role-and-tier matrix seeded in the database. Changing a user's
-          plan here changes what their interface offers them the next time their token refreshes.
-        </p>
       </div>
     </>
   )
@@ -241,8 +264,14 @@ const SERIES_COLOURS = { users: '#0D8F80', enrolments: '#B8761F' } as const
  * double as the chart's legend - identity is never left to colour alone.
  */
 function ActivityCard({ series, range }: { series: SignupSeries | null; range: SignupRange }) {
+  // Both on by default: the interesting read is the two lines against each other -
+  // registrations that do not turn into enrolments is the thing worth noticing.
   const [showUsers, setShowUsers] = useState(true)
-  const [showEnrolments, setShowEnrolments] = useState(false)
+  const [showEnrolments, setShowEnrolments] = useState(true)
+  // The line is the default: over a seven-day or twelve-month range the direction of
+  // travel is the thing being asked about, and it matches the learning-time chart on the
+  // student overview. Bars are a step away for anyone comparing single periods.
+  const [bars, setBars] = useState(false)
 
   const plotted = [
     showUsers && {
@@ -279,11 +308,27 @@ function ActivityCard({ series, range }: { series: SignupSeries | null; range: S
     <section className="card p-5">
       <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h3 className="font-display text-[15px] font-semibold text-ink">{title}</h3>
+          <div className="flex items-center gap-1.5">
+            <h3 className="font-display text-[15px] font-semibold text-ink">{title}</h3>
+            <InfoTooltip title="Bars or a line?" placement="bottom" align="left">
+              Bars compare one period against another — they are easiest to read when you
+              want to know which day or month was busiest. The line is the same figures
+              joined up, which makes the direction of travel clearer over a long range and
+              matches the learning-time chart on the student overview. Switching changes
+              only how the numbers are drawn, never which numbers they are.
+            </InfoTooltip>
+          </div>
           <p className="mt-0.5 text-[12.5px] text-ink-faint">{subtitle}</p>
         </div>
 
-        <div className="flex items-center gap-4">
+        <div className="flex flex-wrap items-center gap-4">
+          <Switch
+            size="sm"
+            label="Switch to bar chart"
+            checked={bars}
+            onChange={setBars}
+          />
+
           <SeriesToggle
             label="Users"
             color={SERIES_COLOURS.users}
@@ -301,14 +346,28 @@ function ActivityCard({ series, range }: { series: SignupSeries | null; range: S
       </div>
 
       {series === null ? (
-        <Skeleton className="h-[232px] w-full" />
+        <Skeleton className="h-[312px] w-full" />
       ) : (
-        <BarChart
-          labels={series.points.map((p) => p.label)}
-          titles={series.points.map((p) => describe(range, p.start))}
-          series={plotted}
-          emptyMessage="Nothing selected."
-        />
+        /* Both charts take the same labels and series, so switching is a swap of the
+           drawing and nothing else - no refetch, no reshaping of the data. */
+        bars ? (
+          <BarChart
+            labels={series.points.map((p) => p.label)}
+            titles={series.points.map((p) => describe(range, p.start))}
+            series={plotted}
+            // Same plot height as the overview's learning-time chart, so the two read as
+            // the same kind of object rather than two charts at two scales.
+            height={280}
+            emptyMessage="Nothing selected."
+          />
+        ) : (
+          <TrendChart
+            labels={series.points.map((p) => p.label)}
+            series={plotted}
+            height={280}
+            emptyMessage="Nothing selected."
+          />
+        )
       )}
     </section>
   )
@@ -327,27 +386,32 @@ function SeriesToggle({
   onChange: (next: boolean) => void
 }) {
   return (
-    <label className="flex cursor-pointer items-center gap-2 select-none">
-      <input
-        type="checkbox"
-        checked={checked}
-        onChange={(e) => onChange(e.target.checked)}
-        className="h-[15px] w-[15px] cursor-pointer rounded-[4px] border-line
-                   focus:ring-2 focus:ring-teal-500/30 focus:ring-offset-0"
-        style={{ accentColor: color }}
+    // The legend is the control. A swatch with a label beside a chart already reads as
+    // "this series"; making it clickable means one thing to look at instead of two.
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      onClick={() => onChange(!checked)}
+      className={cn(
+        'flex items-center gap-1.5 rounded-full border px-2.5 py-1 transition select-none',
+        checked ? 'border-line bg-surface' : 'border-transparent',
+      )}
+    >
+      <span
+        aria-hidden
+        className={cn('h-2.5 w-2.5 rounded-full transition', !checked && 'opacity-30')}
+        style={{ backgroundColor: color }}
       />
-      <span className="flex items-center gap-1.5">
-        <span aria-hidden className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: color }} />
-        <span
-          className={cn(
-            'text-[12.5px] font-medium transition-colors',
-            checked ? 'text-ink' : 'text-ink-faint',
-          )}
-        >
-          {label}
-        </span>
+      <span
+        className={cn(
+          'text-[12.5px] font-medium transition-colors',
+          checked ? 'text-ink' : 'text-ink-faint line-through decoration-ink-faint/50',
+        )}
+      >
+        {label}
       </span>
-    </label>
+    </button>
   )
 }
 
@@ -374,14 +438,20 @@ function RolesCard({ series }: { series: SignupSeries | null }) {
         </p>
       </div>
 
-      <div className="flex min-h-[232px] items-center">
+      <div className="flex min-h-[312px] items-center">
         {series === null ? (
-          <Skeleton className="h-[232px] w-full" />
+          <Skeleton className="h-[312px] w-full" />
         ) : (
           <DonutChart
             slices={slices}
+            // Bigger than the overview's 140px ring, and stacked: this card is now two
+            // and a half times the height of the rail that one sits in, and a 140px
+            // circle with the legend beside it left the card looking mostly empty.
+            size={200}
+            thickness={26}
             centreLabel="registered"
             className="w-full"
+            stacked
           />
         )}
       </div>
@@ -496,6 +566,14 @@ function UsersTab() {
 
   return (
     <>
+      <div className="mb-4 flex items-start gap-4 rounded-2xl border border-teal-200 bg-teal-50/60 p-5">
+        <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-teal-700" />
+        <p className="text-[14px] leading-relaxed text-teal-900">
+          Permissions come from the role-and-tier matrix seeded in the database. Changing a user's
+          plan here changes what their interface offers them the next time their token refreshes.
+        </p>
+      </div>
+
       <div className="mb-4 flex flex-wrap gap-3">
         <div className="relative min-w-[220px] flex-1">
           <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-faint" />
@@ -513,7 +591,8 @@ function UsersTab() {
           onChange={setRole}
           ariaLabel="Filter by role"
           align="left"
-          className="w-[150px]"
+          sizing="field"
+          className="w-[160px]"
           options={[
             { value: '', label: 'All roles' },
             { value: 'Student', label: 'Students' },
@@ -538,7 +617,7 @@ function UsersTab() {
                 key={user.id}
                 className="flex flex-wrap items-center gap-4 border-b border-line px-5 py-3.5 last:border-0"
               >
-                <Avatar name={user.fullName} src={user.avatarUrl} size="sm" />
+                <Avatar name={user.fullName} src={user.avatarUrl} size="md" />
 
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
@@ -577,7 +656,6 @@ function UsersTab() {
                   size="sm"
                   loading={busyId === user.id}
                   onClick={() => void setActive(user.id, !user.isActive)}
-                  icon={user.isActive ? <UserX className="h-3.5 w-3.5" /> : <UserCheck className="h-3.5 w-3.5" />}
                 >
                   {user.isActive ? 'Disable' : 'Enable'}
                 </Button>
@@ -734,7 +812,6 @@ function CoursesTab() {
                 size="sm"
                 loading={busyId === course.id}
                 onClick={() => void togglePublished(course.id, !course.isPublished)}
-                icon={course.isPublished ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
               >
                 {course.isPublished ? 'Unpublish' : 'Publish'}
               </Button>

@@ -1,10 +1,13 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowLeft, CalendarDays, ChevronLeft, ChevronRight, Radio } from 'lucide-react'
+import { motion } from 'framer-motion'
+import { ArrowLeft, ChevronLeft, ChevronRight, Radio } from 'lucide-react'
 import { Avatar } from '../../components/ui/Avatar'
 import { Skeleton } from '../../components/ui/Skeleton'
 import { liveApi } from '../../api/endpoints'
 import { usePreferences } from '../../store/preferences'
+import { useAuth } from '../../store/auth'
+import { InfoTooltip } from '../../components/ui/InfoTooltip'
 import { cn } from '../../lib/cn'
 import type { LiveClass } from '../../lib/types'
 
@@ -82,16 +85,6 @@ export function ClassCalendar() {
     })
   }
 
-  if (selected) {
-    return (
-      <DayClasses
-        dayKey={selected}
-        classes={byDay.get(selected) ?? []}
-        timeZone={timeZone}
-        onBack={() => setSelected(null)}
-      />
-    )
-  }
 
   // Leading blanks, then the month, then enough trailing days to finish the last week.
   const firstWeekday = new Date(view.year, view.month, 1).getDay()
@@ -105,14 +98,31 @@ export function ClassCalendar() {
   for (let day = 1; day <= daysInMonth; day++) {
     cells.push({ day, key: keyOf(view.year, view.month, day) })
   }
-  for (let day = 1; cells.length % 7 !== 0; day++) {
+  // Padded to a full six rows, not merely to a whole week. A 28-day February needs four
+  // rows and a 31-day month starting on a Saturday needs six; without this the card
+  // changes height as you page through the year.
+  for (let day = 1; cells.length < 42; day++) {
     cells.push({ day, key: null })
   }
 
   const todayKey = dayKeyIn(today, timeZone)
 
+  if (selected) {
+    return (
+      <Face view={selected}>
+        <DayClasses
+          dayKey={selected}
+          classes={byDay.get(selected) ?? []}
+          timeZone={timeZone}
+          onBack={() => setSelected(null)}
+        />
+      </Face>
+    )
+  }
+
   return (
-    <section className="card p-5">
+    <Face view="grid">
+    <section className="p-5">
       <header className="mb-3 flex items-center justify-between">
         <button
           type="button"
@@ -147,13 +157,14 @@ export function ClassCalendar() {
 
         {cells.map((cell, i) => {
           if (!cell.key) {
+            // Same box as a real day, not bare text: a row is as tall as its tallest
+            // cell, so a month with more leading blanks would otherwise come out a
+            // different height from one with fewer.
             return (
-              <span
-                key={`pad-${i}`}
-                className="py-1 text-center text-[12.5px] text-ink-faint/45"
-                aria-hidden
-              >
-                {cell.day}
+              <span key={`pad-${i}`} className="py-1" aria-hidden>
+                <span className="mx-auto flex h-7 w-7 items-center justify-center text-[12.5px] text-ink-faint/45">
+                  {cell.day}
+                </span>
               </span>
             )
           }
@@ -208,6 +219,31 @@ export function ClassCalendar() {
         </p>
       )}
     </section>
+    </Face>
+  )
+}
+
+/**
+ * The card both views live in, pinned to the height of a six-row month.
+ *
+ * Fixed rather than fitted: a day with one class is far shorter than the grid, and
+ * letting the card shrink would jerk everything below it up the page the moment you
+ * tapped a date. A day with more classes than fit scrolls inside instead.
+ */
+function Face({ view, children }: { view: string; children: React.ReactNode }) {
+  return (
+    <section className="card h-[369px] overflow-hidden">
+      <motion.div
+        // Keyed on the view so swapping grid for day list replays the animation.
+        key={view}
+        initial={{ opacity: 0, x: 12 }}
+        animate={{ opacity: 1, x: 0 }}
+        transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+        className="h-full overflow-y-auto scrollbar-slim"
+      >
+        {children}
+      </motion.div>
+    </section>
   )
 }
 
@@ -220,18 +256,27 @@ function DayClasses({
   timeZone?: string
   onBack: () => void
 }) {
+  // Joining a class is a Pro permission. Someone on Free can see what is scheduled -
+  // that is the point of a calendar - but following the link would only land them on a
+  // page that turns them away, so say why here instead.
+  const { can } = useAuth()
+  const canJoin = can('JoinLiveClass')
   // Parsed as midday so the label cannot slide into the neighbouring day.
   const heading = new Date(`${dayKey}T12:00:00`).toLocaleDateString('en-IE', {
     weekday: 'long', day: 'numeric', month: 'long',
   })
 
-  const time = (iso: string) =>
-    new Date(iso).toLocaleTimeString('en-IE', {
-      hour: '2-digit', minute: '2-digit', ...(timeZone ? { timeZone } : {}),
+  /** Split so the chip can stack the clock over the meridiem, as "09:00" above "AM". */
+  const timeParts = (iso: string) => {
+    const text = new Date(iso).toLocaleTimeString('en-US', {
+      hour: '2-digit', minute: '2-digit', hour12: true, ...(timeZone ? { timeZone } : {}),
     })
+    const [clockPart, meridiem] = text.split(' ')
+    return { clock: clockPart ?? text, meridiem: meridiem ?? '' }
+  }
 
   return (
-    <section className="card p-5">
+    <section className="p-5">
       <header className="mb-4 flex items-center gap-2">
         <button
           type="button"
@@ -250,36 +295,81 @@ function DayClasses({
         <ul className="space-y-4">
           {classes.map((liveClass) => (
             <li key={liveClass.id}>
-              <Link to="/app/live" className="group block">
-                <div className="flex items-center gap-2">
-                  <span className="inline-flex items-center gap-1 text-[12px] font-semibold tabular-nums text-amber-800">
-                    <CalendarDays className="h-3 w-3" />
-                    {time(liveClass.scheduledFor)}
+              {/* Time first, in the same chip the recommendation rows use for a cover:
+                  the start time is what you scan a day's list for. */}
+              <ClassRow canJoin={canJoin} classId={liveClass.id}>
+                <span className="flex h-11 w-12 shrink-0 flex-col items-center justify-center rounded-lg bg-sunken leading-none">
+                  <span className="text-[12px] font-semibold tabular-nums text-ink">
+                    {timeParts(liveClass.scheduledFor).clock}
                   </span>
-                  {liveClass.status === 'Live' && (
-                    <span className="inline-flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wide text-teal-700">
-                      <Radio className="h-3 w-3" />
-                      Live
+                  <span className="mt-0.5 text-[9.5px] font-semibold uppercase tracking-wide text-ink-faint">
+                    {timeParts(liveClass.scheduledFor).meridiem}
+                  </span>
+                </span>
+
+                <span className="min-w-0 flex-1">
+                  <span className="flex items-center gap-2">
+                    <span className="min-w-0 flex-1 truncate text-[13.5px] font-medium text-ink transition group-hover:text-teal-700">
+                      {liveClass.title}
                     </span>
-                  )}
-                </div>
+                    {liveClass.status === 'Live' && (
+                      <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold uppercase tracking-wide text-teal-700">
+                        <Radio className="h-3 w-3" />
+                        Live
+                      </span>
+                    )}
+                  </span>
 
-                <p className="mt-1 text-[14px] font-medium leading-snug text-ink group-hover:text-teal-700">
-                  {liveClass.title}
-                </p>
-                <p className="mt-0.5 truncate text-[12.5px] text-ink-faint">
-                  {liveClass.courseTitle}
-                </p>
+                  <span className="mt-0.5 block truncate text-[12px] text-ink-faint">
+                    {liveClass.courseTitle}
+                  </span>
 
-                <div className="mt-2 flex items-center gap-2">
-                  <Avatar name={liveClass.hostName} src={liveClass.hostAvatarUrl} size="xs" />
-                  <span className="text-[12.5px] text-ink-muted">{liveClass.hostName}</span>
-                </div>
-              </Link>
+                  <span className="mt-1.5 flex items-center gap-1.5">
+                    <Avatar name={liveClass.hostName} src={liveClass.hostAvatarUrl} size="xs" />
+                    <span className="truncate text-[12px] text-ink-muted">{liveClass.hostName}</span>
+                  </span>
+                </span>
+              </ClassRow>
             </li>
           ))}
         </ul>
       )}
     </section>
+  )
+}
+
+/**
+ * A class row, linked for those who can join and explained for those who cannot.
+ *
+ * The tooltip wraps the whole row rather than sitting beside it: the row is the thing
+ * being hovered, and a question mark next to every class would be three or four of them
+ * stacked down a narrow card.
+ */
+function ClassRow({
+  canJoin, classId, children,
+}: { canJoin: boolean; classId: string; children: React.ReactNode }) {
+  if (canJoin) {
+    // Straight into that class's own room rather than the list of all of them: you
+    // clicked a specific class on a specific day, so the list is a detour.
+    return (
+      <Link to={`/app/live/${classId}/room`} className="group flex gap-3">
+        {children}
+      </Link>
+    )
+  }
+
+  return (
+    <InfoTooltip
+      className="w-full"
+      placement="bottom"
+      align="left"
+      title="Live classes are on Pro"
+      trigger={<span className="group flex w-full cursor-default gap-3 opacity-80">{children}</span>}
+      action={{ label: 'Upgrade', to: '/billing' }}
+    >
+      Your plan covers the catalogue, your lessons and your progress. Joining a class in
+      the browser — the room, the shared video and the chat alongside it — is part of Pro.
+      You can keep seeing what is scheduled either way.
+    </InfoTooltip>
   )
 }

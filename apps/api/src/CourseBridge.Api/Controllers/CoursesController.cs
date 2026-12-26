@@ -484,11 +484,19 @@ public class CoursesController(
         lesson.DurationSeconds = request.DurationSeconds;
         lesson.IsPreview = request.IsPreview;
 
+        // Replaced wholesale, but added explicitly rather than by assigning the navigation
+        // property. LessonResource.Id is initialised to a fresh Guid, so a replacement
+        // attached through the collection of an already-tracked lesson looks to EF like an
+        // existing row: it issues an UPDATE, matches nothing, and the save fails with a
+        // concurrency exception. AddRange states the intent and leaves no room for the
+        // inference to go wrong.
         db.LessonResources.RemoveRange(lesson.Resources);
-        lesson.Resources = request.Resources.Select(r => new LessonResource
+        lesson.Resources.Clear();
+
+        db.LessonResources.AddRange(request.Resources.Select(r => new LessonResource
         {
             LessonId = lesson.Id, Kind = r.Kind, Title = r.Title, Url = r.Url, SizeBytes = r.SizeBytes
-        }).ToList();
+        }));
 
         course.UpdatedAt = DateTimeOffset.UtcNow;
         await ApplyReReviewAsync(course, ct);

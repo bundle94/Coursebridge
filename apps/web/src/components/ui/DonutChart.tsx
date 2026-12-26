@@ -155,17 +155,23 @@ export function DonutChart({
         })}
       </ul>
 
-      <table className="sr-only">
-        <caption>{centreLabel ?? 'Breakdown'}</caption>
-        <thead>
-          <tr><th scope="col">Category</th><th scope="col">Count</th></tr>
-        </thead>
-        <tbody>
-          {slices.map((s) => (
-            <tr key={s.label}><th scope="row">{s.label}</th><td>{s.value}</td></tr>
-          ))}
-        </tbody>
-      </table>
+      {/* Wrapped, not classed directly: a table ignores sr-only's width/height of 1px
+          (a table never shrinks below its min-content width), so an absolutely
+          positioned one keeps its full intrinsic size and stretches the document's
+          scroll area - a page that scrolls to nothing. A div honours both. */}
+      <div className="sr-only">
+        <table>
+          <caption>{centreLabel ?? 'Breakdown'}</caption>
+          <thead>
+            <tr><th scope="col">Category</th><th scope="col">Count</th></tr>
+          </thead>
+          <tbody>
+            {slices.map((s) => (
+              <tr key={s.label}><th scope="row">{s.label}</th><td>{s.value}</td></tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   )
 }

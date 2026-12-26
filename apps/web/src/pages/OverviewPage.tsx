@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
-  ArrowRight, BookOpen, CalendarCheck, GraduationCap, MessagesSquare, TrendingUp,
+  ArrowRight, BookOpen, CalendarCheck, GraduationCap, TrendingUp,
 } from 'lucide-react'
 import { PageHeader } from '../components/AppShell'
 import { Avatar } from '../components/ui/Avatar'
 import { Button } from '../components/ui/Button'
 import { CourseCard } from '../components/CourseCard'
 import { CourseCardSkeleton, Skeleton } from '../components/ui/Skeleton'
+import { StatTile } from '../components/ui/StatTile'
 import { EmptyState } from '../components/ui/EmptyState'
 import { coursesApi, enrollmentsApi } from '../api/endpoints'
 import { useAuth } from '../store/auth'
@@ -231,7 +232,7 @@ export function OverviewPage() {
           <ClassCalendar />
 
 
-          {!can('ChatWithEnrolledCreator') && !can('ChatWithEnrolledStudents') && (
+          {/*{!can('ChatWithEnrolledCreator') && !can('ChatWithEnrolledStudents') && (
             <div className="rounded-2xl border border-amber-200 bg-amber-50/70 p-5">
               <MessagesSquare className="h-5 w-5 text-amber-600" />
               <h3 className="mt-3 font-display text-[15px] font-semibold text-ink">
@@ -247,7 +248,7 @@ export function OverviewPage() {
                 </Button>
               </Link>
             </div>
-          )}
+          )}*/}
 
           {/*{enrolled && enrolled.length > 0 && (
             <div className="card p-5">
@@ -362,60 +363,3 @@ function SectionHeading({ title, action }: { title: string; action?: React.React
   )
 }
 
-/**
- * Tinted icon chips, one tone per tile.
- *
- * The tones are decorative - they separate the tiles at a glance and carry no meaning, so
- * they are drawn from the brand ramps rather than the status colours, which are reserved
- * for saying whether something is actually good or bad.
- */
-const statTones = {
-  teal: 'bg-teal-50 text-teal-700',
-  amber: 'bg-amber-50 text-amber-700',
-  violet: 'bg-violet-50 text-violet-700',
-  sky: 'bg-sky-50 text-sky-700',
-} as const
-
-function StatTile({
-  icon,
-  label,
-  value,
-  hint,
-  tone = 'teal',
-  loading,
-}: {
-  icon: React.ReactNode
-  label: string
-  value: string
-  hint: string
-  tone?: keyof typeof statTones
-  /** Only the figure is unknown while loading - the chip, label and hint are all static. */
-  loading?: boolean
-}) {
-  return (
-    <div className="card flex items-center gap-3 p-4">
-      <span
-        aria-hidden
-        className={cn(
-          'flex h-14 w-14 shrink-0 items-center justify-center rounded-xl',
-          statTones[tone],
-        )}
-      >
-        {icon}
-      </span>
-
-      <div className="min-w-0">
-        <p className="text-[12px] font-medium uppercase tracking-wide text-ink-faint">{label}</p>
-        {loading ? (
-          // Sized to the line it replaces, so the figure arriving does not move the card.
-          <Skeleton className="my-[5px] h-[18px] w-16 rounded" />
-        ) : (
-          <p className="font-display text-[22px] font-semibold leading-tight tracking-tight text-ink">
-            {value}
-          </p>
-        )}
-        <p className="truncate text-[12.5px] text-ink-faint">{hint}</p>
-      </div>
-    </div>
-  )
-}

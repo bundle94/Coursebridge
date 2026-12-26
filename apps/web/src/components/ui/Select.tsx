@@ -25,6 +25,7 @@ export function Select<T extends string>({
   align = 'right',
   disabled,
   full,
+  sizing = 'compact',
 }: {
   value: T
   options: SelectOption<T>[]
@@ -37,6 +38,11 @@ export function Select<T extends string>({
   disabled?: boolean
   /** Panel matches the trigger's width, for a field rather than a toolbar control. */
   full?: boolean
+  /**
+   * "compact" suits a toolbar; "field" matches the height and type size of a text input,
+   * for when the two sit side by side and a shorter control looks like a mistake.
+   */
+  sizing?: 'compact' | 'field'
 }) {
   const [open, setOpen] = useState(false)
   const [active, setActive] = useState(() => Math.max(0, options.findIndex((o) => o.value === value)))
@@ -144,7 +150,8 @@ export function Select<T extends string>({
         onKeyDown={onKeyDown}
         className={cn(
           'flex w-full items-center justify-between gap-3 rounded-xl border bg-surface',
-          'px-3.5 py-2 text-left text-[13.5px] text-ink transition',
+          'text-left text-ink transition',
+          sizing === 'field' ? 'px-3.5 py-2.5 text-[15px]' : 'px-3.5 py-2 text-[13.5px]',
           'disabled:cursor-not-allowed disabled:text-ink-faint',
           open
             ? 'border-teal-600 ring-4 ring-teal-500/15'

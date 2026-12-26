@@ -23,6 +23,70 @@ namespace CourseBridge.Infrastructure.Persistence.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("CourseBridge.Domain.Entities.Advert", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Advertiser")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<string>("ClickThroughUrl")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<long>("Clicks")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("CreatedById")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("DurationSeconds")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset>("EndsAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long>("Impressions")
+                        .HasColumnType("bigint");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("NotSkippable")
+                        .HasColumnType("boolean");
+
+                    b.Property<int>("Priority")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset>("StartsAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("VideoUrl")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreatedById");
+
+                    b.HasIndex("IsActive", "StartsAt", "EndsAt");
+
+                    b.ToTable("adverts", (string)null);
+                });
+
             modelBuilder.Entity("CourseBridge.Domain.Entities.ChatMessage", b =>
                 {
                     b.Property<Guid>("Id")
@@ -223,6 +287,9 @@ namespace CourseBridge.Infrastructure.Persistence.Migrations
                     b.Property<bool>("IsFree")
                         .HasColumnType("boolean");
 
+                    b.Property<bool>("IsPromoted")
+                        .HasColumnType("boolean");
+
                     b.Property<bool>("IsPublished")
                         .HasColumnType("boolean");
 
@@ -233,6 +300,12 @@ namespace CourseBridge.Infrastructure.Persistence.Migrations
                     b.Property<decimal>("Price")
                         .HasPrecision(10, 2)
                         .HasColumnType("numeric(10,2)");
+
+                    b.Property<long>("PromoClicks")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("PromoImpressions")
+                        .HasColumnType("bigint");
 
                     b.Property<int>("ReviewStatus")
                         .HasColumnType("integer");
@@ -1545,6 +1618,16 @@ namespace CourseBridge.Infrastructure.Persistence.Migrations
                     b.HasIndex("PrimaryGoal");
 
                     b.ToTable("user_profile_details", (string)null);
+                });
+
+            modelBuilder.Entity("CourseBridge.Domain.Entities.Advert", b =>
+                {
+                    b.HasOne("CourseBridge.Domain.Entities.User", "CreatedBy")
+                        .WithMany()
+                        .HasForeignKey("CreatedById")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("CreatedBy");
                 });
 
             modelBuilder.Entity("CourseBridge.Domain.Entities.ChatMessage", b =>

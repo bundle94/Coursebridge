@@ -89,13 +89,6 @@ export function LandingPage() {
             transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
             className="max-w-3xl"
           >
-            <span className="inline-flex items-center gap-2 rounded-full border border-teal-200 bg-teal-50 px-3 py-1 text-[13px] font-medium text-teal-800">
-              <span className="relative flex h-1.5 w-1.5">
-                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-teal-500 opacity-75" />
-                <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-teal-600" />
-              </span>
-              Live classes, chat and video, built in
-            </span>
 
             <h1 className="mt-6 font-display text-[44px] font-semibold leading-[1.05] tracking-tight text-ink sm:text-[64px]">
               The distance between
