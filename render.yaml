@@ -92,6 +92,10 @@ services:
     buildCommand: npm ci && npm run build --workspace apps/web
     staticPublishPath: ./apps/web/dist
     envVars:
+      # Pinned: the builder otherwise takes whatever Node is newest, which was v26 on the
+      # first attempt. Vite 7 wants >= 20.19, and an LTS is the version this was built on.
+      - key: NODE_VERSION
+        value: "22"
       - key: VITE_API_URL          # https://coursebridge-api.onrender.com
         sync: false
     routes:
