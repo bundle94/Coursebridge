@@ -5,6 +5,17 @@ public record StoredFile(string Url, string FileName, long SizeBytes, string Con
 public interface IFileStorage
 {
     Task<StoredFile> SaveAsync(IFormFile file, string folder, CancellationToken ct = default);
+
+    /// <summary>
+    /// Stores text the server generated rather than a file somebody uploaded - a caption
+    /// track produced by speech recognition, for instance. Separate from
+    /// <see cref="SaveAsync"/> because wrapping a string in a fake IFormFile to reuse it
+    /// would be the longer way round.
+    /// </summary>
+    Task<StoredFile> SaveTextAsync(
+        string content, string folder, string extension, string contentType,
+        CancellationToken ct = default);
+
     bool Delete(string url);
 
     /// <summary>
@@ -54,6 +65,25 @@ public class LocalFileStorage(IWebHostEnvironment env, ILogger<LocalFileStorage>
         var url = $"/{Root}/{safeFolder}/{name}".Replace("//", "/");
         logger.LogInformation("Stored upload {Url} ({Size} bytes)", url, size);
         return new StoredFile(url, file.FileName, size, file.ContentType);
+    }
+
+    public async Task<StoredFile> SaveTextAsync(
+        string content, string folder, string extension, string contentType,
+        CancellationToken ct = default)
+    {
+        var webRoot = env.WebRootPath ?? Path.Combine(env.ContentRootPath, "wwwroot");
+        var safeFolder = string.Concat(folder.Where(c => char.IsLetterOrDigit(c) || c is '-' or '_' or '/'));
+        var directory = Path.Combine(webRoot, Root, safeFolder);
+        Directory.CreateDirectory(directory);
+
+        var name = $"{Guid.NewGuid():N}{extension}";
+        var fullPath = Path.Combine(directory, name);
+        await File.WriteAllTextAsync(fullPath, content, ct);
+
+        var size = new FileInfo(fullPath).Length;
+        var url = $"/{Root}/{safeFolder}/{name}".Replace("//", "/");
+        logger.LogInformation("Stored generated file {Url} ({Size} bytes)", url, size);
+        return new StoredFile(url, name, size, contentType);
     }
 
     public bool Delete(string url)

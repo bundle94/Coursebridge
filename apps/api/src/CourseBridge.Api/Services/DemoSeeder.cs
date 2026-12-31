@@ -217,8 +217,9 @@ public static class DemoSeeder
             Slug = Mapping.Slugify(title),
             Summary = summary,
             Description = summary + "\n\n" + string.Join("\n", lessons.Select(l => $"- {l.Title}: {l.Description}")),
+            DescriptionText = summary + "\n\n" + string.Join("\n", lessons.Select(l => $"- {l.Title}: {l.Description}")),
             Category = category,
-            Prerequisites = prerequisites.ToList(),
+            Prerequisites = prerequisites.Select((text, i) => new CoursePrerequisite { Text = text, Position = i + 1 }).ToList(),
             IsFree = free,
             Price = price,
             IsPublished = true,
@@ -236,7 +237,13 @@ public static class DemoSeeder
             DurationSeconds = l.Duration,
             IsPreview = i == 0,
             // Public sample media, so the player and the PDF reader have something to load.
-            VideoUrl = "https://storage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4",
+            //
+            // Two things this URL has to satisfy, and the previous one stopped meeting both:
+            // it must actually resolve (the old gtv-videos-bucket sample now returns 403,
+            // which left every seeded lesson with a dead video), and it must send CORS
+            // headers, because the player sets crossorigin so that caption tracks can load.
+            // This one is CC0 and served from GitHub Pages with Access-Control-Allow-Origin: *.
+            VideoUrl = "https://mdn.github.io/shared-assets/videos/flower.mp4",
             Resources = i == 1
                 ?
                 [
@@ -244,7 +251,11 @@ public static class DemoSeeder
                     {
                         Kind = LessonResourceKind.Pdf,
                         Title = $"{l.Title} - worksheet",
-                        Url = "https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf",
+                        // Served by this API rather than fetched from w3.org. The reader
+                        // reads the bytes with fetch, so a third-party host that sends no
+                        // Access-Control-Allow-Origin is unreadable in-page however valid
+                        // the file is.
+                        Url = "/uploads/documents/sample-worksheet.pdf",
                         SizeBytes = 13_264
                     }
                 ]

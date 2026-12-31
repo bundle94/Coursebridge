@@ -216,6 +216,12 @@ public class UserPreferences
     public decimal PlaybackSpeed { get; set; } = 1.0m;
     public bool AutoplayNextLesson { get; set; } = true;
 
+    /// <summary>
+    /// Play a short sound when a message arrives while the app is open. On by default:
+    /// a chat you have to keep looking at is worse than one that tells you.
+    /// </summary>
+    public bool SoundOnNewMessage { get; set; } = true;
+
     public DateTimeOffset UpdatedAt { get; set; } = DateTimeOffset.UtcNow;
 }
 
@@ -359,4 +365,54 @@ public class Report
     public string? ResolvedByName { get; set; }
     public string? ResolutionNote { get; set; }
     public DateTimeOffset? ResolvedAt { get; set; }
+}
+
+/// <summary>
+/// One transfer of money to a creator.
+///
+/// The payouts screen was, until this existed, a pure aggregation over enrolments: it could
+/// say what a creator had earned since the day they joined, and nothing at all about what
+/// had been sent to them. A figure that only ever climbs is a report, not a worklist, and it
+/// could never tell an administrator who still needs paying.
+///
+/// So what is stored is the payment, not the balance. Outstanding is derived - lifetime
+/// earnings minus everything paid or in flight - because a stored balance drifts from the
+/// enrolments it is supposed to summarise the moment anything is refunded or backfilled,
+/// and the drift is silent.
+/// </summary>
+public class CreatorPayout
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+
+    public Guid CreatorId { get; set; }
+    public User Creator { get; set; } = null!;
+
+    /// <summary>
+    /// Recorded in full rather than as "pay off the balance", so a part payment is
+    /// expressible and the row still means something once later sales move the balance.
+    /// </summary>
+    public decimal Amount { get; set; }
+
+    public string Currency { get; set; } = "EUR";
+
+    public PayoutStatus Status { get; set; } = PayoutStatus.Pending;
+
+    /// <summary>The bank or provider reference, so a row here can be matched to a statement.</summary>
+    public string? Reference { get; set; }
+
+    public string? Note { get; set; }
+
+    public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
+
+    /// <summary>Set when the transfer clears; null while it is pending or if it failed.</summary>
+    public DateTimeOffset? PaidAt { get; set; }
+
+    public Guid? RecordedById { get; set; }
+    public User? RecordedBy { get; set; }
+
+    /// <summary>
+    /// Copied in for the same reason <see cref="Report.ResolvedByName"/> is: who authorised a
+    /// payment has to survive that person's account being closed.
+    /// </summary>
+    public string? RecordedByName { get; set; }
 }

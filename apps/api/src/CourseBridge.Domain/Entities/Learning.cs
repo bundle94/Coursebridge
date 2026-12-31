@@ -9,12 +9,22 @@ public class Course
     public User Creator { get; set; } = null!;
     public string Title { get; set; } = null!;
     public string Slug { get; set; } = null!;
+    /// <summary>Rich text, as HTML. Sanitised on the way in.</summary>
     public string Description { get; set; } = null!;
+
+    /// <summary>
+    /// <see cref="Description"/> with the markup taken out, kept only so the catalogue can
+    /// search it. Searching the HTML directly would match tag names - a student looking for
+    /// "code" would get every course whose description happens to contain a code block.
+    /// Derived on save; never shown.
+    /// </summary>
+    public string DescriptionText { get; set; } = string.Empty;
+
     public string? Summary { get; set; }
     public string? ThumbnailUrl { get; set; }
     public string Category { get; set; } = "General";
-    /// <summary>Free-text prerequisites, one per entry. Empty means none.</summary>
-    public List<string> Prerequisites { get; set; } = new();
+    /// <summary>What a student should already know. Empty means none.</summary>
+    public ICollection<CoursePrerequisite> Prerequisites { get; set; } = new List<CoursePrerequisite>();
     public bool IsFree { get; set; } = true;
     public decimal Price { get; set; }
     public string Currency { get; set; } = "EUR";
@@ -50,10 +60,59 @@ public class Course
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
     public DateTimeOffset UpdatedAt { get; set; } = DateTimeOffset.UtcNow;
 
+    public ICollection<CourseSection> Sections { get; set; } = new List<CourseSection>();
     public ICollection<Lesson> Lessons { get; set; } = new List<Lesson>();
     public ICollection<CourseReviewNote> ReviewNotes { get; set; } = new List<CourseReviewNote>();
     public ICollection<Enrollment> Enrollments { get; set; } = new List<Enrollment>();
     public ICollection<CourseReview> Reviews { get; set; } = new List<CourseReview>();
+}
+
+/// <summary>
+/// One thing a student should already have under their belt.
+///
+/// Free text by default, because most prerequisites are not courses - "comfortable with
+/// the command line" is a perfectly good entry. <see cref="LinkedCourseId"/> is the
+/// optional upgrade: when the prerequisite *is* something taught on the platform, the
+/// text becomes a link and a student can go straight there instead of searching for it.
+///
+/// The text is stored either way rather than read from the linked course, so renaming a
+/// course does not silently rewrite another creator's prerequisite, and so the entry
+/// still reads correctly if the link is later broken.
+/// </summary>
+public class CoursePrerequisite
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid CourseId { get; set; }
+    public Course Course { get; set; } = null!;
+
+    public string Text { get; set; } = null!;
+
+    /// <summary>The course this points at, when it points at one.</summary>
+    public Guid? LinkedCourseId { get; set; }
+    public Course? LinkedCourse { get; set; }
+
+    /// <summary>Order as the creator arranged them, 1-based.</summary>
+    public int Position { get; set; }
+}
+
+/// <summary>
+/// A titled run of lessons - "Getting started", "Deployment" - so a long course reads as
+/// a handful of parts rather than forty numbered rows.
+///
+/// Grouping only. The sequence a student moves through stays <see cref="Lesson.Position"/>,
+/// renumbered across the whole course whenever sections or assignments change, so there is
+/// never a second ordering to disagree with it.
+/// </summary>
+public class CourseSection
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid CourseId { get; set; }
+    public Course Course { get; set; } = null!;
+    public string Title { get; set; } = null!;
+    /// <summary>Order among the course's sections, 1-based.</summary>
+    public int Position { get; set; }
+
+    public ICollection<Lesson> Lessons { get; set; } = new List<Lesson>();
 }
 
 public class Lesson
@@ -61,6 +120,13 @@ public class Lesson
     public Guid Id { get; set; } = Guid.NewGuid();
     public Guid CourseId { get; set; }
     public Course Course { get; set; } = null!;
+    /// <summary>
+    /// Null means ungrouped: a course that never uses sections works unchanged, and so do
+    /// the lessons of one that adopts them later but has not filed everything yet. Those
+    /// lessons sort after every section.
+    /// </summary>
+    public Guid? SectionId { get; set; }
+    public CourseSection? Section { get; set; }
     public string Title { get; set; } = null!;
     public string? Description { get; set; }
     public int Position { get; set; }
@@ -68,6 +134,17 @@ public class Lesson
     /// <summary>Runtime of the lesson video in seconds; drives progress percentages.</summary>
     public int DurationSeconds { get; set; }
     public bool IsPreview { get; set; }
+
+    // ---- Automatic captions ----
+    // State of the speech-recognition job for this lesson's video, if one was asked for.
+    // The result lands as an ordinary Captions resource, so nothing downstream needs to
+    // know whether a track was generated or uploaded by hand.
+    public TranscriptionStatus TranscriptionStatus { get; set; } = TranscriptionStatus.None;
+    /// <summary>Why the last attempt failed, for the creator rather than the log.</summary>
+    public string? TranscriptionError { get; set; }
+    public DateTimeOffset? TranscribedAt { get; set; }
+    /// <summary>Attempts so far, so a permanently broken video stops costing money.</summary>
+    public int TranscriptionAttempts { get; set; }
 
     public ICollection<LessonResource> Resources { get; set; } = new List<LessonResource>();
 }
@@ -81,6 +158,83 @@ public class LessonResource
     public string Title { get; set; } = null!;
     public string Url { get; set; } = null!;
     public long SizeBytes { get; set; }
+}
+
+/// <summary>
+/// One student's note against a moment in a lesson.
+///
+/// Keyed on the user and the lesson rather than on the enrolment: notes are the student's
+/// own study material, and dropping a course and taking it again should not quietly throw
+/// them away. Access is still checked against the enrolment at read time.
+/// </summary>
+public class LessonNote
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid UserId { get; set; }
+    public User User { get; set; } = null!;
+    public Guid LessonId { get; set; }
+    public Lesson Lesson { get; set; } = null!;
+
+    /// <summary>Where in the lesson it was taken, in seconds. Clicking the note seeks here.</summary>
+    public int Seconds { get; set; }
+    public string Body { get; set; } = null!;
+
+    public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
+    public DateTimeOffset? UpdatedAt { get; set; }
+}
+
+/// <summary>
+/// A code a student can type at enrolment to pay less.
+///
+/// Scoped to one course when <see cref="CourseId"/> is set and to the whole catalogue
+/// when it is not, which covers both "20% off this diploma" and a platform-wide campaign
+/// without two kinds of code.
+/// </summary>
+public class DiscountCode
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+
+    /// <summary>Compared case-insensitively; stored upper-cased so the index is exact.</summary>
+    public string Code { get; set; } = null!;
+    /// <summary>Shown to the student when the code lands, so they know what they applied.</summary>
+    public string Label { get; set; } = null!;
+
+    public DiscountKind Kind { get; set; } = DiscountKind.Percentage;
+    /// <summary>Percent off (1-100), or a flat sum in the course's currency.</summary>
+    public decimal Value { get; set; }
+
+    /// <summary>Null means every course.</summary>
+    public Guid? CourseId { get; set; }
+    public Course? Course { get; set; }
+
+    public DateTimeOffset? StartsAt { get; set; }
+    public DateTimeOffset? EndsAt { get; set; }
+
+    /// <summary>Total redemptions allowed. Zero means no limit.</summary>
+    public int MaxRedemptions { get; set; }
+    public int Redemptions { get; set; }
+
+    public bool IsActive { get; set; } = true;
+    public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
+
+    /// <summary>
+    /// Whether the code may be used at all right now, before any course is considered.
+    /// Kept beside the data rather than in a controller, because enrolment and the
+    /// preview endpoint must never disagree about what "valid" means.
+    /// </summary>
+    public bool IsLive(DateTimeOffset now) =>
+        IsActive
+        && (StartsAt is null || StartsAt <= now)
+        && (EndsAt is null || EndsAt >= now)
+        && (MaxRedemptions == 0 || Redemptions < MaxRedemptions);
+
+    /// <summary>What this takes off a price, never more than the price itself.</summary>
+    public decimal AmountOff(decimal price) => Kind switch
+    {
+        DiscountKind.Percentage => Math.Round(price * Math.Clamp(Value, 0, 100) / 100m, 2),
+        DiscountKind.FixedAmount => Math.Min(Math.Max(Value, 0), price),
+        _ => 0m,
+    };
 }
 
 public class Enrollment
@@ -101,6 +255,21 @@ public class Enrollment
     /// </summary>
     public decimal PlatformFee { get; set; }
     public decimal CreatorEarnings { get; set; }
+
+    /// <summary>The code used, if any, and what it took off - both snapshotted, so
+    /// editing or deleting a code later cannot rewrite history.</summary>
+    public Guid? DiscountCodeId { get; set; }
+    public DiscountCode? DiscountCode { get; set; }
+    public string? DiscountCodeUsed { get; set; }
+    public decimal DiscountAmount { get; set; }
+
+    /// <summary>
+    /// The Stripe Checkout session that paid for this, when one did. Free courses and
+    /// fully-discounted ones have none. Kept for reconciliation, and as the idempotency
+    /// key if a webhook is delivered twice.
+    /// </summary>
+    public string? PaymentReference { get; set; }
+    public DateTimeOffset? PaidAt { get; set; }
 
     public ICollection<LessonProgress> Progress { get; set; } = new List<LessonProgress>();
 }

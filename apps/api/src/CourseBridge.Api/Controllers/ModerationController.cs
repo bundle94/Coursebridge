@@ -20,6 +20,7 @@ namespace CourseBridge.Api.Controllers;
 public class ModerationController(
     CourseBridgeDbContext db,
     NotificationMailer mailer,
+    Notifier notifier,
     IFileStorage storage,
     ILogger<ModerationController> logger) : ControllerBase
 {
@@ -61,6 +62,7 @@ public class ModerationController(
     {
         var course = await db.Courses
             .Include(c => c.Creator)
+            .Include(c => c.Prerequisites).ThenInclude(p => p.LinkedCourse)
             .Include(c => c.Lessons).ThenInclude(l => l.Resources)
             .Include(c => c.ReviewNotes).ThenInclude(n => n.Lesson)
             .Include(c => c.ReviewedBy)
@@ -82,7 +84,7 @@ public class ModerationController(
 
         return Ok(new ModerationDetailDto(
             course.Id, course.Title, course.Slug, course.Description, course.Summary, course.Category,
-            course.Prerequisites, course.IsFree, course.Price, course.Currency,
+            course.Prerequisites.ToDtos(), course.IsFree, course.Price, course.Currency,
             course.Creator.ToCreatorSummary(), course.ReviewStatus,
             course.SubmittedForReviewAt, course.ReviewedAt, course.ReviewedBy?.FullName,
             lessons, notes));
@@ -164,6 +166,9 @@ public class ModerationController(
         course.ReviewedById = reviewerId;
         course.IsPublished = request.Decision == CourseReviewStatus.Approved;
         course.UpdatedAt = DateTimeOffset.UtcNow;
+
+        if (request.Decision == CourseReviewStatus.Approved) notifier.CoursePublished(course);
+        else notifier.CourseReturned(course, request.Decision, note);
 
         await db.SaveChangesAsync(ct);
 

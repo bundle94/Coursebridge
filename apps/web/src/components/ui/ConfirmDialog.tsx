@@ -19,6 +19,12 @@ export interface ConfirmRequest {
   tone?: 'danger' | 'primary'
   /** When set, a text box is shown and its value is passed back on confirm. */
   input?: { label: string; placeholder?: string; required?: boolean }
+  /**
+   * Narrow by default: most confirmations are one sentence and a pair of buttons, and a
+   * wide box for that reads as more consequential than it is. Widen the ones that ask
+   * the reader to write something.
+   */
+  size?: 'sm' | 'md' | 'lg'
   onConfirm: (value: string) => void | Promise<void>
 }
 
@@ -52,7 +58,7 @@ export function ConfirmDialog({
   }
 
   return (
-    <Modal open onClose={busy ? () => {} : onClose} title={request.title} size="sm">
+    <Modal open onClose={busy ? () => {} : onClose} title={request.title} size={request.size ?? 'sm'}>
       <p className="text-[13.5px] leading-relaxed text-ink-muted">{request.message}</p>
 
       {request.input && (

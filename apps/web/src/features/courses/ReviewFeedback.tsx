@@ -1,14 +1,31 @@
 import { MessageSquareWarning } from 'lucide-react'
 import { relativeTime } from '../../lib/format'
 import { cn } from '../../lib/cn'
-import type { ReviewNote } from '../../lib/types'
+import type { CourseReviewStatus, ReviewNote } from '../../lib/types'
 
 /**
  * Reviewer feedback shown to a course's creator. Grouped so overall notes read first and
  * per-lesson notes sit with their lesson's name.
+ *
+ * Whether it shouts depends on the course's *current* status, not on the notes. A note
+ * written when changes were requested stops being an outstanding ask the moment the
+ * course is approved - leaving the amber panel up after that tells a creator to go and
+ * fix something that has already been accepted and published. Past rounds stay reachable
+ * behind a quiet summary instead of disappearing.
  */
-export function ReviewFeedback({ notes, className }: { notes: ReviewNote[]; className?: string }) {
+export function ReviewFeedback({
+  notes,
+  status,
+  className,
+}: {
+  notes: ReviewNote[]
+  /** The course's status now. Feedback is only actionable while it sits with the creator. */
+  status: CourseReviewStatus
+  className?: string
+}) {
   if (notes.length === 0) return null
+
+  const actionable = status === 'ChangesRequested' || status === 'Rejected'
 
   const latest = notes[0]?.createdAt
   // Everything from the most recent decision, so old rounds do not drown the current ask.
@@ -33,6 +50,22 @@ export function ReviewFeedback({ notes, className }: { notes: ReviewNote[]; clas
       </div>
     </li>
   )
+
+  if (!actionable) {
+    return (
+      <details className={cn('rounded-2xl border border-line bg-canvas px-5 py-3.5', className)}>
+        <summary className="flex cursor-pointer items-center gap-2 text-[13.5px] font-medium text-ink-muted">
+          <MessageSquareWarning className="h-4 w-4 text-ink-faint" />
+          Past reviewer notes ({notes.length})
+        </summary>
+        <ul className="mt-3 space-y-3">
+          {notes.map((note) => (
+            <Note key={note.id} note={note} />
+          ))}
+        </ul>
+      </details>
+    )
+  }
 
   return (
     <section className={cn('rounded-2xl border border-amber-200 bg-amber-50/60 p-5', className)}>

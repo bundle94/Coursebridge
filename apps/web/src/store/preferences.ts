@@ -22,6 +22,7 @@ export const DEFAULT_PREFERENCES: UserPreferences = {
   emailOnLiveClassScheduled: true,
   playbackSpeed: 1,
   autoplayNextLesson: true,
+  soundOnNewMessage: true,
 }
 
 interface PreferenceState {

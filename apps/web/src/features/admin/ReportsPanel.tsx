@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Check, Flag, ShieldCheck, X } from 'lucide-react'
+import { Flag, ShieldCheck } from 'lucide-react'
 import { Avatar } from '../../components/ui/Avatar'
 import { Badge } from '../../components/ui/Badge'
 import { Button } from '../../components/ui/Button'
@@ -11,6 +11,7 @@ import { ConfirmDialog, useConfirm } from '../../components/ui/ConfirmDialog'
 import { adminApi } from '../../api/endpoints'
 import { toApiError } from '../../api/client'
 import { toast } from '../../store/toast'
+import { useAdminBadges } from '../../store/adminBadges'
 import { relativeTime } from '../../lib/format'
 import { cn } from '../../lib/cn'
 import type { Report, ReportStatus } from '../../lib/types'
@@ -54,6 +55,7 @@ export function ReportsPanel() {
   const [filter, setFilter] = useState<ReportStatus | 'all'>('Open')
   const [busyId, setBusyId] = useState<string | null>(null)
   const { ask, dialogProps } = useConfirm()
+  const refreshBadges = useAdminBadges((state) => state.refresh)
 
   const load = () => {
     setReports(null)
@@ -77,6 +79,9 @@ export function ReportsPanel() {
         ? 'Record what you did, so the next person reading this knows how it was handled.'
         : 'Dismissing says you looked and nothing needs doing. The note is optional.',
       confirmLabel: acting ? 'Acted on' : 'Dismiss',
+      // Wider than a plain confirmation: this one asks for a written account of what was
+      // done, and a note worth reading later does not fit comfortably in a narrow box.
+      size: 'lg',
       input: {
         label: acting ? 'What did you do?' : 'Why?',
         placeholder: acting ? 'Unpublished the course and emailed the creator' : 'Optional',
@@ -88,6 +93,8 @@ export function ReportsPanel() {
           await adminApi.resolveReport(report.id, status, note || undefined)
           toast.success(acting ? 'Marked as acted on.' : 'Dismissed.')
           load()
+          // The nav badge counts open reports; this one just stopped being open.
+          void refreshBadges()
         } catch (err) {
           toast.error(toApiError(err).message)
         } finally {
@@ -99,11 +106,7 @@ export function ReportsPanel() {
 
   return (
     <>
-      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-        <p className="text-[13.5px] text-ink-muted">
-          Things people have flagged after publication.
-        </p>
-
+      <div className="mb-3 flex flex-wrap items-center justify-end gap-3">
         <div role="group" aria-label="Filter reports" className="flex items-center gap-1 rounded-xl border border-line bg-surface p-1">
           {FILTERS.map((f) => (
             <button
@@ -184,14 +187,43 @@ export function ReportsPanel() {
                         )}
                       </p>
 
-                      {report.details && (
-                        <p className="mt-1 text-[13px] leading-relaxed text-ink-muted">{report.details}</p>
-                      )}
+                      {/* A report with something written on it reads as what it is - a
+                          person saying something - so it is laid out as their message.
+                          With no comment there is no bubble to draw, and the reporter is
+                          just a byline. */}
+                      {report.details ? (
+                        <div className="mt-2.5 flex gap-2.5">
+                          <Avatar
+                            name={report.reporterName}
+                            src={report.reporterAvatarUrl}
+                            size="sm"
+                            className="mt-0.5 shrink-0"
+                          />
 
-                      <p className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[12.5px] text-ink-faint">
-                        <Avatar name={report.reporterName} src={report.reporterAvatarUrl} size="xs" />
-                        {report.reporterName} · {relativeTime(report.createdAt)}
-                      </p>
+                          <div className="relative min-w-0 flex-1 rounded-2xl bg-sunken px-3.5 py-2.5">
+                            {/* The tail, a rotated square tucked behind the bubble's own
+                                corner so the two read as one shape. */}
+                            <span
+                              aria-hidden
+                              className="absolute -left-1 top-3.5 h-2.5 w-2.5 rotate-45 bg-sunken"
+                            />
+
+                            <p className="relative text-[12.5px] text-ink-faint">
+                              <span className="font-semibold text-ink">{report.reporterName}</span>
+                              {' · '}
+                              {relativeTime(report.createdAt)}
+                            </p>
+                            <p className="relative mt-1 whitespace-pre-line text-[13.5px] leading-relaxed text-ink">
+                              {report.details}
+                            </p>
+                          </div>
+                        </div>
+                      ) : (
+                        <p className="mt-1.5 flex flex-wrap items-center gap-2 text-[12.5px] text-ink-faint">
+                          <Avatar name={report.reporterName} src={report.reporterAvatarUrl} size="sm" />
+                          {report.reporterName} · {relativeTime(report.createdAt)}
+                        </p>
+                      )}
 
                       {report.resolvedAt && (
                         <p className="mt-2 border-l-2 border-line pl-2.5 text-[12.5px] text-ink-muted">
@@ -208,7 +240,6 @@ export function ReportsPanel() {
                           size="sm"
                           loading={busyId === report.id}
                           onClick={() => resolve(report, 'Dismissed')}
-                          icon={<X className="h-3.5 w-3.5" />}
                         >
                           Dismiss
                         </Button>
@@ -217,7 +248,6 @@ export function ReportsPanel() {
                           size="sm"
                           loading={busyId === report.id}
                           onClick={() => resolve(report, 'ActionTaken')}
-                          icon={<Check className="h-3.5 w-3.5" />}
                         >
                           Acted on
                         </Button>

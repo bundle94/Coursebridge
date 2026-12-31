@@ -31,5 +31,5 @@ public class PreferenceService(CourseBridgeDbContext db)
         p.TimeZoneId, p.ReviewVisibility, p.ShowProfilePublicly, p.AvailableForMessages,
         p.NotifyDesktopCalls, p.EmailOnNewMessage, p.EmailOnCourseDecision,
         p.EmailOnNewCourseReview, p.EmailOnLiveClassScheduled,
-        p.PlaybackSpeed, p.AutoplayNextLesson);
+        p.PlaybackSpeed, p.AutoplayNextLesson, p.SoundOnNewMessage);
 }

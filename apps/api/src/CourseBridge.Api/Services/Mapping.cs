@@ -35,6 +35,17 @@ public static class Mapping
     /// gets. Passing it is how lesson media comes back signed and expiring on deployments
     /// that ask for that; leave it null and the stored value is used as-is.
     /// </summary>
+    /// <summary>
+    /// Prerequisites in the creator's order, with the link kept only where it still leads
+    /// somewhere a reader can actually go.
+    /// </summary>
+    public static IReadOnlyList<PrerequisiteDto> ToDtos(this IEnumerable<CoursePrerequisite> items) =>
+        items.OrderBy(p => p.Position)
+            .Select(p => p.LinkedCourse is { IsPublished: true }
+                ? new PrerequisiteDto(p.Text, p.LinkedCourseId, p.LinkedCourse.Slug)
+                : new PrerequisiteDto(p.Text, null, null))
+            .ToArray();
+
     public static LessonDto ToDto(
         this Lesson l, LessonProgress? progress, bool includeMedia, IFileStorage? storage = null)
     {
@@ -44,9 +55,10 @@ public static class Mapping
             ? l.Resources.OrderBy(r => r.Kind).Select(r => r.ToDto(storage)).ToArray()
             : [];
 
-        return new LessonDto(l.Id, l.Title, l.Description, l.Position, video, l.DurationSeconds, l.IsPreview,
+        return new LessonDto(l.Id, l.SectionId, l.Title, l.Description, l.Position, video, l.DurationSeconds, l.IsPreview,
             resources,
-            progress is null ? null : new LessonProgressDto(progress.SecondsWatched, progress.Completed, progress.UpdatedAt));
+            progress is null ? null : new LessonProgressDto(progress.SecondsWatched, progress.Completed, progress.UpdatedAt),
+            l.TranscriptionStatus, l.TranscriptionError);
     }
 
     /// <summary>

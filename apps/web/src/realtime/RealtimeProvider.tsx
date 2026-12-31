@@ -10,11 +10,16 @@ import { IncomingCallPrompt } from './IncomingCallPrompt'
 import { CallOverlay, type CallRole } from '../features/chat/CallOverlay'
 import type { ChatMessage } from '../lib/types'
 
+/** Fallback if the hub's answer is somehow missing; the server's value normally wins. */
+const DEFAULT_RING_SECONDS = 45
+
 export interface IncomingCall {
   threadId: string
   callerId: string
   callerName: string
   callerAvatarUrl?: string | null
+  /** Set by the hub, so both ends give up at the same moment. */
+  ringSeconds: number
 }
 
 interface ActiveCall {
@@ -22,6 +27,7 @@ interface ActiveCall {
   role: CallRole
   peerName: string
   peerAvatarUrl?: string | null
+  ringSeconds: number
 }
 
 interface RealtimeValue {
@@ -126,14 +132,34 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
     }
   }, [])
 
-  useHubEvent<[string, string, string, string | null]>(
+  useHubEvent<[string, string, string, string | null, number]>(
     connection,
     'IncomingCall',
-    (threadId, callerId, callerName, callerAvatarUrl) => {
+    (threadId, callerId, callerName, callerAvatarUrl, ringSeconds) => {
       // Ignore a second ring while already in a call rather than stacking prompts.
-      setIncomingCall((current) => current ?? { threadId, callerId, callerName, callerAvatarUrl })
+      setIncomingCall((current) => current ?? {
+        threadId, callerId, callerName, callerAvatarUrl,
+        ringSeconds: ringSeconds || DEFAULT_RING_SECONDS,
+      })
     },
   )
+
+  /**
+   * Stop ringing for a call nobody picked up.
+   *
+   * A safety net rather than the main mechanism: the caller gives up first and its
+   * EndCall already clears this prompt. This covers the case where the caller's tab was
+   * closed or frozen mid-ring, which would otherwise leave a phone ringing at an empty
+   * desk indefinitely. A second of slack keeps it from firing before the caller's own.
+   */
+  useEffect(() => {
+    if (!incomingCall || activeCall) return
+    const timer = window.setTimeout(
+      () => setIncomingCall((current) => (current?.threadId === incomingCall.threadId ? null : current)),
+      (incomingCall.ringSeconds + 1) * 1000,
+    )
+    return () => window.clearTimeout(timer)
+  }, [incomingCall, activeCall])
 
   useHubEvent<[string]>(connection, 'CallEnded', (threadId) => {
     setIncomingCall((current) => (current?.threadId === threadId ? null : current))
@@ -147,8 +173,13 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
   const startCall = useCallback(
     async (threadId: string, peerName: string, peerAvatarUrl?: string | null) => {
       if (!connection) throw new Error('Not connected to the messaging service.')
-      await connection.invoke('CallUser', threadId)
-      setActiveCall({ threadId, role: 'caller', peerName, peerAvatarUrl })
+      // The hub answers with how long to ring, so the caller's countdown and the
+      // callee's come from one place.
+      const ringSeconds = await connection.invoke<number>('CallUser', threadId)
+      setActiveCall({
+        threadId, role: 'caller', peerName, peerAvatarUrl,
+        ringSeconds: ringSeconds || DEFAULT_RING_SECONDS,
+      })
     },
     [connection],
   )
@@ -161,6 +192,7 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
           role: 'callee',
           peerName: call.callerName,
           peerAvatarUrl: call.callerAvatarUrl,
+          ringSeconds: call.ringSeconds,
         })
       }
       return null
@@ -176,6 +208,9 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
   const decline = useCallback(() => {
     setIncomingCall((call) => {
       if (call && connection) {
+        // Reported from this side because only the callee knows it was turned down
+        // rather than simply unanswered; the hub still files it against the caller.
+        void connection.invoke('MissedCall', call.threadId, 'declined').catch(() => undefined)
         void connection.invoke('EndCall', call.threadId).catch(() => undefined)
       }
       return null
@@ -212,6 +247,7 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
           role={activeCall.role}
           peerName={activeCall.peerName}
           peerAvatarUrl={activeCall.peerAvatarUrl}
+          ringSeconds={activeCall.ringSeconds}
           onClose={() => setActiveCall(null)}
         />
       )}

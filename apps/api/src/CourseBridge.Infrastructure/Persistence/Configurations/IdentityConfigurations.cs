@@ -263,6 +263,32 @@ public class ReportConfiguration : IEntityTypeConfiguration<Report>
     }
 }
 
+public class CreatorPayoutConfiguration : IEntityTypeConfiguration<CreatorPayout>
+{
+    public void Configure(EntityTypeBuilder<CreatorPayout> e)
+    {
+        e.ToTable("creator_payouts");
+        e.HasKey(x => x.Id);
+        e.Property(x => x.Amount).HasPrecision(10, 2);
+        e.Property(x => x.Currency).HasMaxLength(3).IsRequired();
+        e.Property(x => x.Reference).HasMaxLength(200);
+        e.Property(x => x.Note).HasMaxLength(2000);
+        e.Property(x => x.RecordedByName).HasMaxLength(200);
+
+        // Deleting a creator takes their payment history with them; there is no creator
+        // left to owe, and the rows name nobody else.
+        e.HasOne(x => x.Creator).WithMany()
+            .HasForeignKey(x => x.CreatorId).OnDelete(DeleteBehavior.Cascade);
+
+        // The payment outlives the administrator who authorised it.
+        e.HasOne(x => x.RecordedBy).WithMany()
+            .HasForeignKey(x => x.RecordedById).OnDelete(DeleteBehavior.SetNull);
+
+        // Every read is "what has this creator been paid", newest first.
+        e.HasIndex(x => new { x.CreatorId, x.CreatedAt });
+    }
+}
+
 public class AdvertConfiguration : IEntityTypeConfiguration<Advert>
 {
     public void Configure(EntityTypeBuilder<Advert> e)
@@ -297,5 +323,28 @@ public class DailyWatchConfiguration : IEntityTypeConfiguration<DailyWatch>
 
         // Every read is "this person, this date range".
         e.HasIndex(x => new { x.UserId, x.Day });
+    }
+}
+
+public class NotificationConfiguration : IEntityTypeConfiguration<Notification>
+{
+    public void Configure(EntityTypeBuilder<Notification> e)
+    {
+        e.ToTable("notifications");
+        e.HasKey(x => x.Id);
+        e.Property(x => x.Title).HasMaxLength(200).IsRequired();
+        e.Property(x => x.Body).HasMaxLength(500).IsRequired();
+        e.Property(x => x.ActorName).HasMaxLength(200);
+        e.Property(x => x.ActorAvatarUrl).HasMaxLength(500);
+        e.Property(x => x.CourseSlug).HasMaxLength(200);
+
+        // Closing an account takes its notifications with it; they are only ever about them.
+        e.HasOne(x => x.User).WithMany()
+            .HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+
+        // The bell asks exactly one question - "my newest, unread first" - and the unread
+        // count asks half of it.
+        e.HasIndex(x => new { x.UserId, x.CreatedAt });
+        e.HasIndex(x => new { x.UserId, x.ReadAt });
     }
 }

@@ -148,6 +148,13 @@ export function PreferencesPanel() {
           />
 
           <Switch
+            checked={prefs.soundOnNewMessage}
+            onChange={(next) => set('soundOnNewMessage', next)}
+            label="Sound when a message arrives"
+            description="A short tone while you have CourseBridge open, wherever you are in it. Never for your own messages."
+          />
+
+          <Switch
             checked={prefs.emailOnNewMessage}
             onChange={(next) => set('emailOnNewMessage', next)}
             label="New direct message"

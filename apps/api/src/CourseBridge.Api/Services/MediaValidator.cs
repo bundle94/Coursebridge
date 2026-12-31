@@ -73,6 +73,34 @@ public static class MediaValidator
         }
     }
 
+    /// <summary>
+    /// A WebVTT track. The format is text, so there are no magic bytes to lean on beyond
+    /// the required "WEBVTT" signature - but that signature is mandatory and a browser
+    /// will refuse a file without it, so checking it here turns a silently dead subtitle
+    /// track into an upload error the creator can act on.
+    /// </summary>
+    public static Result ValidateVtt(Stream stream)
+    {
+        try
+        {
+            var head = Read(stream, 1024);
+            if (head.Length < 6) return Result.Fail("vtt_invalid", "That file is too small to be a captions track.");
+
+            // A byte-order mark is permitted before the signature.
+            var start = head.Length >= 3 && head[0] == 0xEF && head[1] == 0xBB && head[2] == 0xBF ? 3 : 0;
+            var text = System.Text.Encoding.UTF8.GetString(head, start, head.Length - start);
+
+            if (!text.StartsWith("WEBVTT", StringComparison.Ordinal))
+                return Result.Fail("vtt_invalid", "A captions file must start with WEBVTT.");
+
+            return Result.Good;
+        }
+        catch (Exception)
+        {
+            return Result.Fail("vtt_invalid", "That captions file could not be read.");
+        }
+    }
+
     private static string? SniffVideo(byte[] b)
     {
         // ISO base media: a ftyp box sits at the start, after its 4-byte length.

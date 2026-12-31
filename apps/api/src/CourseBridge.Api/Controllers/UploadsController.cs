@@ -20,6 +20,9 @@ public class UploadsController(
     private static readonly string[] PdfTypes = ["application/pdf"];
     private static readonly string[] ImageTypes = ["image/png", "image/jpeg", "image/webp", "image/gif"];
     private static readonly string[] AudioTypes = ["audio/webm", "audio/ogg", "audio/mpeg", "audio/mp4", "audio/wav"];
+    // Browsers send text/vtt for a .vtt file; some operating systems have no mapping for
+    // the extension at all and fall back to text/plain or an empty type.
+    private static readonly string[] CaptionTypes = ["text/vtt", "text/plain", "application/octet-stream", ""];
 
     // The attribute ceiling is the hard limit ASP.NET enforces before the request is even
     // buffered; it has to be a constant. The configured, admin-editable limit is checked
@@ -38,6 +41,15 @@ public class UploadsController(
     [RequiresPermission(Permission.ManageOwnCourses)]
     public Task<IActionResult> Pdf(IFormFile file, CancellationToken ct) =>
         StoreAsync(file, PdfTypes, SettingKeys.MaxDocumentMb, "documents", ct, Inspect.Pdf);
+
+    /// <summary>
+    /// A WebVTT subtitle track for a lesson. Small enough to share the document limit.
+    /// </summary>
+    [HttpPost("captions")]
+    [RequestSizeLimit(RequestCeilingBytes)]
+    [RequiresPermission(Permission.ManageOwnCourses)]
+    public Task<IActionResult> Captions(IFormFile file, CancellationToken ct) =>
+        StoreAsync(file, CaptionTypes, SettingKeys.MaxDocumentMb, "captions", ct, Inspect.Vtt);
 
     [HttpPost("image")]
     [RequestSizeLimit(RequestCeilingBytes)]
@@ -65,7 +77,7 @@ public class UploadsController(
         StoreAsync(file, PdfTypes, SettingKeys.MaxDocumentMb, "chat-files", ct, Inspect.Pdf);
 
     /// <summary>Which content check a given upload gets, beyond size and declared type.</summary>
-    private enum Inspect { None, Image, Video, Pdf }
+    private enum Inspect { None, Image, Video, Pdf, Vtt }
 
     private async Task<IActionResult> StoreAsync(
         IFormFile file, string[] allowed, string limitKey, string folder, CancellationToken ct,
@@ -94,6 +106,7 @@ public class UploadsController(
                 Inspect.Image => Unpack(ImageValidator.Validate(bytes, file.ContentType)),
                 Inspect.Video => Unpack(MediaValidator.ValidateVideo(bytes, file.ContentType)),
                 Inspect.Pdf => Unpack(MediaValidator.ValidatePdf(bytes, file.ContentType)),
+                Inspect.Vtt => Unpack(MediaValidator.ValidateVtt(bytes)),
                 _ => (true, null, null),
             };
 

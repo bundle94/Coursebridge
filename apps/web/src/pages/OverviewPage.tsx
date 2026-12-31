@@ -1,16 +1,14 @@
 import { useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, Navigate } from 'react-router-dom'
 import {
   ArrowRight, BookOpen, CalendarCheck, GraduationCap, TrendingUp,
 } from 'lucide-react'
 import { PageHeader } from '../components/AppShell'
 import { Avatar } from '../components/ui/Avatar'
 import { Button } from '../components/ui/Button'
-import { CourseCard } from '../components/CourseCard'
-import { CourseCardSkeleton, Skeleton } from '../components/ui/Skeleton'
+import { Skeleton } from '../components/ui/Skeleton'
 import { StatTile } from '../components/ui/StatTile'
-import { EmptyState } from '../components/ui/EmptyState'
-import { coursesApi, enrollmentsApi } from '../api/endpoints'
+import { enrollmentsApi } from '../api/endpoints'
 import { useAuth } from '../store/auth'
 import { AdminPage } from './AdminPage'
 import { CourseTopics } from '../features/learn/CourseTopics'
@@ -20,24 +18,25 @@ import { WatchTrend } from '../features/learn/WatchTrend'
 import { duration, watchTime } from '../lib/format'
 import { cn } from '../lib/cn'
 import { useChartEntrance } from '../hooks/useChartEntrance'
-import type { CourseListItem, EnrolledCourse, LearningStats } from '../lib/types'
+import type { EnrolledCourse, LearningStats } from '../lib/types'
 
 export function OverviewPage() {
-  const { user, can } = useAuth()
+  const { user } = useAuth()
   // An administrator lands in the admin console. This page is built around your own
-  // enrolments and authored courses, and an administrator has neither by design - it
-  // rendered for them as two empty states and a button they should not press.
+  // enrolments, and an administrator has none by design - it rendered for them as two
+  // empty states and a button they should not press.
   const isAdmin = user?.role === 'Admin'
+  // So does a creator, for the same reason: a creator account cannot enrol, so every
+  // figure here would read zero for them forever. Their overview is the one built from
+  // what they teach.
+  const isCreator = user?.role === 'Creator'
   const [enrolled, setEnrolled] = useState<EnrolledCourse[] | null>(null)
-  const [authored, setAuthored] = useState<CourseListItem[] | null>(null)
   // The same figure My learning shows, so the two pages cannot disagree about it.
   const [stats, setStats] = useState<LearningStats | null>(null)
 
-  const isCreator = can('ManageOwnCourses')
-
   useEffect(() => {
-    // An admin renders a different page below; none of this is on it.
-    if (isAdmin) return
+    // An admin and a creator render a different page below; none of this is on it.
+    if (isAdmin || isCreator) return
 
     void (async () => {
       try {
@@ -52,17 +51,11 @@ export function OverviewPage() {
         // A missing figure shows as a dash; it is not worth an error.
       }
     })()
-  }, [isAdmin])
-
-  useEffect(() => {
-    // Admins hold ManageOwnCourses so they can fix other people's courses, which makes
-    // isCreator true for them - but they author nothing, so there is nothing to fetch.
-    if (!isCreator || isAdmin) return
-    void coursesApi.mine().then(setAuthored).catch(() => setAuthored([]))
-  }, [isCreator, isAdmin])
+  }, [isAdmin, isCreator])
 
   if (!user) return null
   if (isAdmin) return <AdminPage />
+  if (isCreator) return <Navigate to="/app/studio/analytics" replace />
 
   const inProgress = (enrolled ?? []).filter(
     (e) => e.state.percentComplete > 0 && e.state.percentComplete < 100,
@@ -87,7 +80,7 @@ export function OverviewPage() {
       {loading && <ContinueStripSkeleton />}
 
       {continueWith && (
-        <section className="mb-8 overflow-hidden rounded-3xl border border-teal-200 bg-gradient-to-br from-teal-700 to-teal-800 text-white shadow-card">
+        <section className="mb-3 overflow-hidden rounded-3xl border border-teal-200 bg-gradient-to-br from-teal-700 to-teal-800 text-white shadow-card">
           <div className="grain absolute opacity-20" aria-hidden />
           <div className="flex flex-wrap items-center gap-6 p-6 sm:p-8">
             <div className="min-w-0 flex-1">
@@ -134,7 +127,7 @@ export function OverviewPage() {
       )}
 
       {/* Stat row */}
-      <section className="mb-8 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <section className="mb-3 grid gap-1.5 sm:grid-cols-2 lg:grid-cols-4">
         <StatTile
           icon={<BookOpen className="h-7 w-7" />}
           tone="teal"
@@ -174,49 +167,8 @@ export function OverviewPage() {
         itself there is barely 1100px to share, and a 380px rail there ends up wider than
         the courses beside it.
       */}
-      <div className="grid gap-4 lg:grid-cols-[1fr_340px] xl:grid-cols-[1fr_380px]">
-        <div className="min-w-0 space-y-8">
-          {/* Creator block */}
-          {isCreator && (
-            <section>
-              <SectionHeading
-                title="Your courses"
-                action={
-                  <Link to="/app/studio" className="text-sm font-medium text-teal-700 hover:underline">
-                    Open studio
-                  </Link>
-                }
-              />
-              {authored === null ? (
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <CourseCardSkeleton />
-                  <CourseCardSkeleton />
-                </div>
-              ) : authored.length === 0 ? (
-                <EmptyState
-                  icon={<GraduationCap className="h-5 w-5" />}
-                  title="No courses yet"
-                  description="Publish your first course and students can enrol straight away."
-                  action={
-                    <Link to="/app/studio/courses/new">
-                      <Button>Create a course</Button>
-                    </Link>
-                  }
-                />
-              ) : (
-                <div className="grid gap-4 sm:grid-cols-2">
-                  {authored.slice(0, 4).map((course) => (
-                    <CourseCard
-                      key={course.id}
-                      course={course}
-                      to={`/app/studio/courses/${course.id}`}
-                    />
-                  ))}
-                </div>
-              )}
-            </section>
-          )}
-
+      <div className="grid gap-2 lg:grid-cols-[1fr_340px] xl:grid-cols-[1fr_380px]">
+        <div className="min-w-0 space-y-3">
           {/* Where the time has been going. Nothing to plot before the first enrolment,
               and nothing to say about whether there will be until the enrolments land. */}
           {loading ? <CardSkeleton bodyHeight="h-[260px]" /> : enrolled.length > 0 && <WatchTrend />}
@@ -226,7 +178,7 @@ export function OverviewPage() {
         </div>
 
         {/* Rail */}
-        <aside className="space-y-4">
+        <aside className="space-y-2">
           {loading ? <CardSkeleton bodyHeight="h-[180px]" /> : <CourseTopics enrolled={enrolled} />}
 
           <ClassCalendar />
@@ -283,7 +235,7 @@ function ContinueStripSkeleton() {
   return (
     <section
       aria-hidden
-      className="mb-8 overflow-hidden rounded-3xl border border-teal-200 bg-gradient-to-br
+      className="mb-3 overflow-hidden rounded-3xl border border-teal-200 bg-gradient-to-br
                  from-teal-700 to-teal-800 shadow-card"
     >
       <div className="flex flex-wrap items-center gap-6 p-6 sm:p-8">
@@ -354,12 +306,4 @@ function ContinueBar({ value }: { value: number }) {
   )
 }
 
-function SectionHeading({ title, action }: { title: string; action?: React.ReactNode }) {
-  return (
-    <div className="mb-4 flex items-end justify-between gap-4">
-      <h2 className="font-display text-[19px] font-semibold tracking-tight text-ink">{title}</h2>
-      {action}
-    </div>
-  )
-}
 

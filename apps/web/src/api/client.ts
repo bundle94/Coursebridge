@@ -6,6 +6,16 @@ export const API_BASE = import.meta.env.VITE_API_URL ?? 'http://localhost:5080'
 export const http = axios.create({
   baseURL: API_BASE,
   withCredentials: true, // carries the httpOnly refresh cookie
+
+  /**
+   * Repeat the key for array values - ?category=A&category=B - rather than axios's
+   * default ?category[]=A. ASP.NET binds a List<string> from the repeated form and
+   * ignores the bracketed one, so the default would drop every multi-select filter
+   * silently rather than erroring.
+   */
+  paramsSerializer: {
+    indexes: null,
+  },
 })
 
 /**

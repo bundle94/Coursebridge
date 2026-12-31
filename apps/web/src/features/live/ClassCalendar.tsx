@@ -107,6 +107,10 @@ export function ClassCalendar() {
 
   const todayKey = dayKeyIn(today, timeZone)
 
+  // Only days still to come are marked, so the legend has to count those rather than
+  // every day that ever held a class.
+  const upcomingDays = [...byDay.keys()].filter((key) => key >= todayKey).length
+
   if (selected) {
     return (
       <Face view={selected}>
@@ -169,7 +173,12 @@ export function ClassCalendar() {
             )
           }
 
-          const scheduled = byDay.get(cell.key)?.length ?? 0
+          // A day that has been and gone is left as a plain number. The class it held
+          // cannot be joined or planned for, so circling it only invites a tap that
+          // leads nowhere useful. YYYY-MM-DD compares lexicographically, which is also
+          // chronologically.
+          const isPast = cell.key < todayKey
+          const scheduled = isPast ? 0 : (byDay.get(cell.key)?.length ?? 0)
           const isToday = cell.key === todayKey
 
           const square = (
@@ -213,9 +222,14 @@ export function ClassCalendar() {
             aria-hidden
             className="h-2.5 w-2.5 shrink-0 rounded-full ring-2 ring-amber-700"
           />
-          {byDay.size === 0
-            ? 'No classes this month'
-            : 'Days with a live class — tap one to see it'}
+          {upcomingDays > 0
+            ? 'Days with a live class — tap one to see it'
+            : byDay.size === 0
+              // Nothing at all, versus everything already over: the second is a
+              // different fact, and "no classes this month" would read as wrong to
+              // somebody who attended one on the 3rd.
+              ? 'No classes this month'
+              : 'No upcoming classes this month'}
         </p>
       )}
     </section>
@@ -368,7 +382,7 @@ function ClassRow({
       action={{ label: 'Upgrade', to: '/billing' }}
     >
       Your plan covers the catalogue, your lessons and your progress. Joining a class in
-      the browser — the room, the shared video and the chat alongside it — is part of Pro.
+      the browser is part of Pro.
       You can keep seeing what is scheduled either way.
     </InfoTooltip>
   )

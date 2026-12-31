@@ -14,7 +14,7 @@ export function Skeleton({ className }: { className?: string }) {
 export function CourseCardSkeleton() {
   return (
     <div className="card overflow-hidden">
-      <Skeleton className="h-36 w-full rounded-none" />
+      <Skeleton className="aspect-[16/9] w-full rounded-none" />
       <div className="space-y-3 p-5">
         <Skeleton className="h-3 w-20" />
         <Skeleton className="h-5 w-4/5" />

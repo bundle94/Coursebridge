@@ -1,8 +1,9 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
+import { AnimatePresence, motion } from 'framer-motion'
 import {
-  ArrowLeft, ArrowRight, Check, CheckCircle2, FileText, ListVideo, Lock, PanelLeftClose,
-  PanelLeftOpen, Video,
+  ArrowLeft, ArrowRight, Captions as CaptionsIcon, Check, CheckCircle2, ChevronDown, FileText,
+  ListVideo, Lock, NotebookPen, PanelLeftClose, PanelLeftOpen, Video,
 } from 'lucide-react'
 import { Button } from '../components/ui/Button'
 import { Progress } from '../components/ui/Progress'
@@ -17,10 +18,13 @@ import { coursesApi, enrollmentsApi } from '../api/endpoints'
 import { toApiError } from '../api/client'
 import { resolveMedia } from '../lib/media'
 import { CoursePromo } from '../features/courses/CoursePromo'
+import { LessonNotes } from '../features/learn/LessonNotes'
+import { Transcript } from '../features/learn/Transcript'
 import { VideoAd } from '../features/courses/VideoAd'
 import { toast } from '../store/toast'
 import { usePreferences } from '../store/preferences'
 import { clock } from '../lib/format'
+import { groupLessons } from '../lib/curriculum'
 import { cn } from '../lib/cn'
 import type { AdBreak, CourseDetail, EnrollmentState, Lesson } from '../lib/types'
 
@@ -33,6 +37,12 @@ export function LearnPage() {
   const [course, setCourse] = useState<CourseDetail | null>(null)
   const [state, setState] = useState<EnrollmentState | null>(null)
   const [sidebarOpen, setSidebarOpen] = useState(true)
+  // Playback position, mirrored here so the transcript can mark the spoken line and a
+  // new note can know what it is about. Kept out of the player's own render path.
+  const [playhead, setPlayhead] = useState(0)
+  // Keyed so clicking the same transcript line twice seeks both times.
+  const [seekTo, setSeekTo] = useState<{ key: number; seconds: number } | null>(null)
+  const seek = (seconds: number) => setSeekTo({ key: Date.now(), seconds })
   const [tab, setTab] = useState<'notes' | string>('notes')
   const [marking, setMarking] = useState(false)
 
@@ -48,6 +58,20 @@ export function LearnPage() {
       })
       .catch(() => toast.error('That course could not be loaded.'))
   }, [courseId])
+
+  // Folded-away sections in the sidebar, by id.
+  const [collapsed, setCollapsed] = useState<Set<string>>(new Set())
+  const toggleSection = (id: string) =>
+    setCollapsed((prev) => {
+      const next = new Set(prev)
+      if (!next.delete(id)) next.add(id)
+      return next
+    })
+
+  const groups = useMemo(
+    () => groupLessons(course?.sections ?? [], course?.lessons ?? []),
+    [course?.sections, course?.lessons],
+  )
 
   const lessons = useMemo(
     () => (course?.lessons ?? []).slice().sort((a, b) => a.position - b.position),
@@ -218,6 +242,9 @@ export function LearnPage() {
   }
 
   const pdfs = lesson?.resources.filter((r) => r.kind === 'Pdf') ?? []
+  // At most one track is meaningful; a second would just hide the first.
+  const captions = lesson?.resources.find((r) => r.kind === 'Captions')
+  const captionsUrl = captions ? resolveMedia(captions.url) : null
 
   return (
     <div className="mx-auto max-w-[1400px]">
@@ -247,7 +274,20 @@ export function LearnPage() {
         </div>
       </div>
 
-      <div className={cn('grid gap-6', sidebarOpen ? 'lg:grid-cols-[1fr_330px]' : 'grid-cols-1')}>
+      {/*
+        The column track itself is animated, so the player grows into the space as the
+        list leaves rather than snapping once it has gone. Closed collapses the track to
+        zero instead of dropping to one column: a column that still exists can be
+        interpolated, and grid-template-columns cannot animate to a different track count.
+      */}
+      <div
+        className={cn(
+          'grid gap-2 lg:transition-[grid-template-columns] lg:duration-300 lg:ease-out',
+          sidebarOpen
+            ? 'lg:grid-cols-[1fr_380px] xl:grid-cols-[1fr_420px]'
+            : 'lg:grid-cols-[1fr_0px]',
+        )}
+      >
         <div className="min-w-0">
           {lesson ? (
             <>
@@ -297,6 +337,9 @@ export function LearnPage() {
                   key={lesson.id}
                   src={resolveMedia(lesson.videoUrl)}
                   startAt={lesson.progress?.secondsWatched ?? 0}
+                  captionsUrl={captionsUrl}
+                  seekTo={seekTo}
+                  onTime={setPlayhead}
                   onProgress={(seconds) => void recordProgress(seconds)}
                   onEnded={() => void finishLesson()}
                 />
@@ -354,11 +397,27 @@ export function LearnPage() {
                 </Button>
               </div>
 
-              {/* Tabs: notes and any attached PDFs */}
-              <div className="mt-6 flex gap-1 border-b border-line">
+              {/* Tabs: the creator's notes, the reader's own, the transcript, any PDFs */}
+              <div className="mt-6 flex flex-wrap gap-1 border-b border-line">
                 <TabButton active={tab === 'notes'} onClick={() => setTab('notes')} icon={<FileText className="h-4 w-4" />}>
                   Notes
                 </TabButton>
+                <TabButton
+                  active={tab === 'my-notes'}
+                  onClick={() => setTab('my-notes')}
+                  icon={<NotebookPen className="h-4 w-4" />}
+                >
+                  My notes
+                </TabButton>
+                {captionsUrl && (
+                  <TabButton
+                    active={tab === 'transcript'}
+                    onClick={() => setTab('transcript')}
+                    icon={<CaptionsIcon className="h-4 w-4" />}
+                  >
+                    Transcript
+                  </TabButton>
+                )}
                 {pdfs.map((pdf) => (
                   <TabButton
                     key={pdf.id}
@@ -380,6 +439,10 @@ export function LearnPage() {
                   ) : (
                     <p className="text-[15px] text-ink-faint">No notes for this lesson.</p>
                   )
+                ) : tab === 'my-notes' ? (
+                  <LessonNotes lessonId={lesson.id} currentTime={playhead} onSeek={seek} />
+                ) : tab === 'transcript' && captionsUrl ? (
+                  <Transcript captionsUrl={captionsUrl} currentTime={playhead} onSeek={seek} />
                 ) : (
                   (() => {
                     const pdf = pdfs.find((p) => p.id === tab)
@@ -428,67 +491,136 @@ export function LearnPage() {
         </div>
 
         {/* Lesson list */}
-        {sidebarOpen && (
-          <aside className="lg:sticky lg:top-24 lg:self-start">
-            <div className="card overflow-hidden">
-              <div className="flex items-center gap-2 border-b border-line px-4 py-3">
-                <ListVideo className="h-4 w-4 text-teal-600" />
-                <h2 className="font-display text-[14px] font-semibold text-ink">Course content</h2>
-                <span className="ml-auto text-[12px] text-ink-faint">
-                  {state?.lessonsCompleted ?? 0}/{lessons.length}
-                </span>
-              </div>
+        {/* Always mounted: unmounting it would leave nothing to animate out. */}
+        <aside
+          aria-hidden={!sidebarOpen}
+          className={cn(
+            'min-w-0 overflow-hidden transition-opacity duration-200 lg:sticky lg:top-24 lg:self-start',
+            sidebarOpen
+              ? 'opacity-100'
+              // Below lg there is no second column to shrink, so it simply goes.
+              : 'hidden opacity-0 lg:block lg:pointer-events-none',
+          )}
+        >
+          {/*
+            Fixed to the open width so the panel is clipped by the shrinking track
+            rather than reflowing into it - without this the lesson titles re-wrap on
+            every frame of the animation.
+          */}
+          <div className="card overflow-hidden lg:w-[380px] xl:w-[420px]">
+            <div className="flex items-center gap-2 border-b border-line px-4 py-3">
+              <ListVideo className="h-4 w-4 text-teal-600" />
+              <h2 className="font-display text-[14px] font-semibold text-ink">Course content</h2>
+              <span className="ml-auto text-[12px] text-ink-faint">
+                {state?.lessonsCompleted ?? 0}/{lessons.length}
+              </span>
+            </div>
 
-              <ol className="max-h-[60vh] overflow-y-auto scrollbar-slim">
-                {lessons.map((item) => {
-                  const active = item.id === lesson?.id
-                  const done = item.progress?.completed
-                  return (
-                    <li key={item.id}>
-                      <Link
-                        to={`/app/courses/${courseId}/learn/${item.id}`}
+            {/* The scroll lives on the whole list, not per section, so a long
+                curriculum still reads as one column and the sticky headings mark
+                where you are in it. */}
+            <div className="max-h-[60vh] overflow-y-auto scrollbar-slim">
+              {groups.map(({ section, lessons: items }) => {
+                const key = section?.id ?? 'ungrouped'
+                const headed = Boolean(section) || groups.length > 1
+                // The section holding the lesson on screen stays open whatever the
+                // reader folded away - collapsing the list out from under the thing
+                // you are watching would lose your place in it.
+                const holdsCurrent = items.some((l) => l.id === lesson?.id)
+                const open = !headed || holdsCurrent || !collapsed.has(key)
+
+                return (
+                <div key={key}>
+                  {headed && (
+                    <button
+                      type="button"
+                      onClick={() => toggleSection(key)}
+                      aria-expanded={open}
+                      className="sticky top-0 z-10 flex w-full items-center gap-2 border-b border-line
+                                 bg-sunken/95 px-4 py-2 text-left text-[12px] font-semibold text-ink-muted
+                                 backdrop-blur transition hover:bg-sunken"
+                    >
+                      <ChevronDown
+                        aria-hidden
                         className={cn(
-                          'flex items-start gap-3 border-b border-line px-4 py-3 transition last:border-0',
-                          active ? 'bg-teal-50' : 'hover:bg-sunken/60',
+                          'h-3.5 w-3.5 shrink-0 transition-transform duration-150',
+                          !open && '-rotate-90',
                         )}
+                      />
+                      <span className="min-w-0 flex-1 truncate text-[12.5px] font-semibold text-ink">
+                        {section ? section.title : 'More lessons'}
+                      </span>
+                      <span className="shrink-0 font-normal tabular-nums text-ink-faint">
+                        {items.filter((l) => l.progress?.completed).length}/{items.length}
+                      </span>
+                    </button>
+                  )}
+                  <AnimatePresence initial={false}>
+                    {open && (
+                      <motion.div
+                        key="body"
+                        initial={{ height: 0, opacity: 0 }}
+                        animate={{ height: 'auto', opacity: 1 }}
+                        exit={{ height: 0, opacity: 0 }}
+                        transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+                        className="overflow-hidden"
                       >
-                        <span
-                          className={cn(
-                            'mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold',
-                            done
-                              ? 'bg-teal-600 text-white'
-                              : active
-                                ? 'bg-teal-600/15 text-teal-700 ring-2 ring-teal-600'
-                                : 'bg-sunken text-ink-faint',
-                          )}
-                        >
-                          {done ? <Check className="h-3 w-3" strokeWidth={3} /> : item.position}
-                        </span>
-
-                        <span className="min-w-0 flex-1">
-                          <span
+                  <ol>
+                    {items.map((item) => {
+                      const active = item.id === lesson?.id
+                      const done = item.progress?.completed
+                      return (
+                        <li key={item.id}>
+                          <Link
+                            to={`/app/courses/${courseId}/learn/${item.id}`}
                             className={cn(
-                              'block text-[13.5px] leading-snug',
-                              active ? 'font-semibold text-teal-900' : 'font-medium text-ink',
+                              'flex items-start gap-3 border-b border-line px-4 py-3 transition last:border-0',
+                              active ? 'bg-teal-50' : 'hover:bg-sunken/60',
                             )}
                           >
-                            {item.title}
-                          </span>
-                          <span className="mt-0.5 flex items-center gap-2 text-[12px] text-ink-faint">
-                            {clock(item.durationSeconds)}
-                            {item.resources.some((r) => r.kind === 'Pdf') && (
-                              <FileText className="h-3 w-3" aria-label="Includes a PDF" />
-                            )}
-                          </span>
-                        </span>
-                      </Link>
-                    </li>
-                  )
-                })}
-              </ol>
+                            <span
+                              className={cn(
+                                'mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold',
+                                done
+                                  ? 'bg-teal-600 text-white'
+                                  : active
+                                    ? 'bg-teal-600/15 text-teal-700 ring-2 ring-teal-600'
+                                    : 'bg-sunken text-ink-faint',
+                              )}
+                            >
+                              {done ? <Check className="h-3 w-3" strokeWidth={3} /> : item.position}
+                            </span>
+
+                            <span className="min-w-0 flex-1">
+                              <span
+                                className={cn(
+                                  'block text-[13.5px] leading-snug',
+                                  active ? 'font-semibold text-teal-900' : 'font-medium text-ink',
+                                )}
+                              >
+                                {item.title}
+                              </span>
+                              <span className="mt-0.5 flex items-center gap-2 text-[12px] text-ink-faint">
+                                {clock(item.durationSeconds)}
+                                {item.resources.some((r) => r.kind === 'Pdf') && (
+                                  <FileText className="h-3 w-3" aria-label="Includes a PDF" />
+                                )}
+                              </span>
+                            </span>
+                          </Link>
+                        </li>
+                      )
+                    })}
+                  </ol>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+                </div>
+                )
+              })}
             </div>
-          </aside>
-        )}
+          </div>
+        </aside>
       </div>
     </div>
   )

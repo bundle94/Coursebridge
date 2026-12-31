@@ -9,7 +9,7 @@ import { Badge } from '../components/ui/Badge'
 import { liveApi } from '../api/endpoints'
 import { useHubConnection, useHubEvent } from '../hooks/useHubConnection'
 import {
-  createPeerConnection, decodeSignal, encodeSignal, getLocalMedia, stopStream,
+  createPeerConnection, decodeSignal, encodeSignal, getLocalMedia, getRtcConfig, stopStream,
 } from '../lib/webrtc'
 import { toApiError } from '../api/client'
 import { toast } from '../store/toast'
@@ -124,6 +124,22 @@ export function LiveRoomPage() {
 
   // ---- mesh plumbing ----
 
+  /**
+   * ICE servers, fetched once when the room opens. attachPeer is synchronous and runs
+   * the moment somebody joins, so the answer is kept here rather than awaited there;
+   * createPeerConnection falls back to STUN if a peer somehow beats the request.
+   */
+  const rtcConfigRef = useRef<RTCConfiguration | undefined>(undefined)
+  useEffect(() => {
+    let active = true
+    void getRtcConfig().then((config) => {
+      if (active) rtcConfigRef.current = config
+    })
+    return () => {
+      active = false
+    }
+  }, [])
+
   const attachPeer = useCallback(
     (member: RoomMember, initiate: boolean) => {
       if (!connection) return
@@ -154,7 +170,7 @@ export function LiveRoomPage() {
             peerConnections.current.delete(member.connectionId)
           }
         },
-      })
+      }, rtcConfigRef.current)
 
       peerConnections.current.set(member.connectionId, pc)
       setPeers((prev) => ({

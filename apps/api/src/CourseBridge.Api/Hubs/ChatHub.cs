@@ -1,4 +1,5 @@
 using CourseBridge.Api.Auth;
+using CourseBridge.Api.Configuration;
 using CourseBridge.Api.Contracts;
 using CourseBridge.Api.Controllers;
 using CourseBridge.Api.Services;
@@ -22,6 +23,7 @@ public class ChatHub(
     ChatAccess chatAccess,
     ChatPresence presence,
     NotificationMailer mailer,
+    PlatformSettings settings,
     ILogger<ChatHub> logger) : Hub
 {
     /// <summary>Every connection joins a group named for the user, so we can ring them anywhere.</summary>
@@ -198,8 +200,14 @@ public class ChatHub(
     // One-to-one WebRTC signalling (Ultimate)
     // ------------------------------------------------------------------
 
-    /// <summary>Rings the other participant of a thread. The caller needs the video permission.</summary>
-    public async Task CallUser(Guid threadId)
+    /// <summary>
+    /// Rings the other participant of a thread. The caller needs the video permission.
+    ///
+    /// Returns how long to ring for, and sends the same figure to the callee, so the two
+    /// ends cannot disagree about when to give up - a caller that waits longer than the
+    /// callee shows a call that is still ringing nowhere.
+    /// </summary>
+    public async Task<int> CallUser(Guid threadId)
     {
         var user = Context.User!;
         var userId = user.UserId();
@@ -218,9 +226,13 @@ public class ChatHub(
         var callee = thread.CounterpartOf(userId);
         var me = await db.Users.FindAsync(userId);
 
+        var ringSeconds = await settings.GetIntAsync(SettingKeys.CallRingTimeoutSeconds);
+
         logger.LogInformation("Call from {Caller} on thread {Thread}", userId, threadId);
         await Clients.Group(UserGroup(callee))
-            .SendAsync("IncomingCall", threadId, userId, me!.FullName, me.AvatarUrl);
+            .SendAsync("IncomingCall", threadId, userId, me!.FullName, me.AvatarUrl, ringSeconds);
+
+        return ringSeconds;
     }
 
     /// <summary>Relays an SDP offer, SDP answer or ICE candidate to the thread's other side.</summary>
@@ -233,6 +245,60 @@ public class ChatHub(
 
         var peer = thread.CounterpartOf(userId);
         await Clients.Group(UserGroup(peer)).SendAsync("SignalReceived", threadId, userId, payload);
+    }
+
+    /// <summary>
+    /// Records a call nobody took, as a line in the conversation.
+    ///
+    /// Written against the caller whichever side reports it: a timeout is noticed by the
+    /// caller, a decline by the callee, but in both cases the conversation should read as
+    /// the caller having tried and not got through.
+    ///
+    /// Not inferred from <see cref="EndCall"/>, because that is also how a normal call is
+    /// hung up and the hub keeps no call state to tell the two apart.
+    /// </summary>
+    public async Task MissedCall(Guid threadId, string reason)
+    {
+        var userId = Context.User!.UserId();
+        var thread = await chatAccess.GetAsync(threadId);
+        if (thread is null || !thread.Includes(userId)) return;
+        // Calls are one-to-one; a group thread has no counterpart to attribute this to.
+        if (thread.Kind != ChatThreadKind.Direct) return;
+
+        var declined = string.Equals(reason, "declined", StringComparison.OrdinalIgnoreCase);
+        var callerId = declined ? thread.CounterpartOf(userId) : userId;
+
+        // The caller's timeout and the callee's decline can land together. One line is
+        // enough, so a second within a few seconds is dropped rather than written.
+        var since = DateTimeOffset.UtcNow.AddSeconds(-15);
+        var alreadyLogged = await db.ChatMessages.AnyAsync(m =>
+            m.ThreadId == threadId
+            && m.Kind == ChatMessageKind.System
+            && m.SentAt >= since);
+        if (alreadyLogged) return;
+
+        var message = new ChatMessage
+        {
+            ThreadId = threadId,
+            SenderId = callerId,
+            Kind = ChatMessageKind.System,
+            Body = declined ? "Call declined" : "Missed call",
+        };
+
+        db.ChatMessages.Add(message);
+        thread.LastMessageAt = message.SentAt;
+        await db.SaveChangesAsync();
+        await db.Entry(message).Reference(m => m.Sender).LoadAsync();
+
+        var dto = message.ToDto();
+        await Clients.Group(ThreadGroup(threadId)).SendAsync("MessageReceived", dto);
+
+        // Both sides, not just the recipient: the caller is as interested in this line as
+        // the callee, and neither necessarily has the thread open.
+        foreach (var participant in new[] { thread.ParticipantAId, thread.ParticipantBId })
+        {
+            if (participant is { } id) await Clients.Group(UserGroup(id)).SendAsync("ThreadBumped", threadId, dto);
+        }
     }
 
     public async Task EndCall(Guid threadId)

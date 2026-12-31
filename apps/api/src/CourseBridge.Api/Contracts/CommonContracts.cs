@@ -191,7 +191,8 @@ public record UserPreferencesDto(
     bool EmailOnNewCourseReview,
     bool EmailOnLiveClassScheduled,
     decimal PlaybackSpeed,
-    bool AutoplayNextLesson);
+    bool AutoplayNextLesson,
+    bool SoundOnNewMessage);
 
 // ---- Extra profile details ----
 
@@ -277,7 +278,14 @@ public record CreatorPayoutDto(
     decimal PlatformFee,
     decimal Earnings,
     string Currency,
-    DateTimeOffset? LastSaleAt);
+    DateTimeOffset? LastSaleAt,
+    /// <summary>Paid plus in-flight. What has already been committed to this creator.</summary>
+    decimal PaidOut,
+    /// <summary>Earnings minus PaidOut. Never negative: an overpayment reads as settled.</summary>
+    decimal Outstanding,
+    /// <summary>Amount sitting in Pending, so an administrator can see a transfer is in flight.</summary>
+    decimal InFlight,
+    DateTimeOffset? LastPaidAt);
 
 public record PayoutSummaryDto(
     decimal GrossSales,
@@ -285,7 +293,78 @@ public record PayoutSummaryDto(
     decimal CreatorEarnings,
     int PaidEnrolments,
     string Currency,
+    decimal TotalPaidOut,
+    decimal TotalOutstanding,
+    /// <summary>Creators with money owed. This is the figure the navigation badge shows.</summary>
+    int AwaitingPayout,
     IReadOnlyList<CreatorPayoutDto> Creators);
+
+/// <summary>One recorded transfer, for a creator's payment history.</summary>
+public record PayoutRecordDto(
+    Guid Id,
+    Guid CreatorId,
+    decimal Amount,
+    string Currency,
+    PayoutStatus Status,
+    string? Reference,
+    string? Note,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset? PaidAt,
+    string? RecordedByName);
+
+public record RecordPayoutRequest(
+    decimal Amount,
+    string? Reference,
+    string? Note,
+    /// <summary>
+    /// True when the money has already landed. False records it as in flight, to be
+    /// confirmed later - which is the honest state for a transfer that takes days.
+    /// </summary>
+    bool AlreadyPaid);
+
+public record UpdatePayoutRequest(PayoutStatus Status, string? Reference, string? Note);
+
+/// <summary>
+/// A payout as it appears in the platform-wide history, which spans creators and so has
+/// to name the one each row belongs to.
+/// </summary>
+public record PayoutHistoryDto(
+    Guid Id,
+    Guid CreatorId,
+    string CreatorName,
+    string? CreatorAvatarUrl,
+    decimal Amount,
+    string Currency,
+    PayoutStatus Status,
+    string? Reference,
+    string? Note,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset? PaidAt,
+    string? RecordedByName);
+
+// ---- Payments ----
+
+/// <summary>
+/// One successful payment, for the admin transaction log.
+///
+/// Read from the enrolment rather than from Stripe: the enrolment is what the platform
+/// actually acted on, so a row here means somebody got access, not merely that a charge
+/// was attempted. Stripe's own dashboard remains the authority on the money itself, which
+/// is why the reference is shown in full - it is what you search there with.
+/// </summary>
+public record PaymentLogDto(
+    string Reference,
+    DateTimeOffset PaidAt,
+    decimal Amount,
+    string Currency,
+    Guid PayerId,
+    string PayerName,
+    string? PayerAvatarUrl,
+    string PayerEmail,
+    Guid CourseId,
+    string CourseTitle,
+    string? DiscountCodeUsed,
+    decimal DiscountAmount);
 
 // ---- Review moderation ----
 
@@ -370,3 +449,34 @@ public record ResolveReportRequest
     [Required] public ReportStatus Status { get; init; }
     [MaxLength(2000)] public string? Note { get; init; }
 }
+
+/// <summary>
+/// The commission a creator will be charged on a paid enrolment, for the course form's
+/// pricing note. A rate, not a snapshot: what a given enrolment actually paid is stored
+/// per row on the enrolment itself.
+/// </summary>
+public record PricingTermsDto(
+    decimal CommissionPercent,
+    /// <summary>Ceiling on the percentage for one enrolment. 0 means none.</summary>
+    decimal CommissionCap,
+    /// <summary>Flat amount added per paid enrolment. 0 means none.</summary>
+    decimal OrderFee,
+    string Currency);
+
+/// <summary>
+/// One bell-menu row. The text is whatever was stored when the event happened, so this
+/// carries no ids to re-resolve beyond the slug it links to.
+/// </summary>
+public record NotificationDto(
+    Guid Id,
+    string Kind,
+    string Title,
+    string Body,
+    string? ActorName,
+    string? ActorAvatarUrl,
+    Guid? CourseId,
+    string? CourseSlug,
+    DateTimeOffset CreatedAt,
+    bool IsRead);
+
+public record NotificationListDto(IReadOnlyList<NotificationDto> Items, int Unread, int Total);

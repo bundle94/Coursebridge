@@ -15,6 +15,7 @@ import { BrowsePage } from './pages/BrowsePage'
 import { CourseDetailPage } from './pages/CourseDetailPage'
 import { LearnPage } from './pages/LearnPage'
 import { MyLearningPage } from './pages/MyLearningPage'
+import { NotificationsPage } from './pages/NotificationsPage'
 import { ChatPage } from './pages/ChatPage'
 import { LiveClassesPage } from './pages/LiveClassesPage'
 import { LiveRoomPage } from './pages/LiveRoomPage'
@@ -22,6 +23,10 @@ import { StudioPage } from './pages/StudioPage'
 import { CourseEditorPage } from './pages/CourseEditorPage'
 import { AnalyticsPage } from './pages/AnalyticsPage'
 import { AdminPage } from './pages/AdminPage'
+import { ReviewQueuePage } from './pages/ReviewQueuePage'
+import { ReportsPage } from './pages/ReportsPage'
+import { PayoutsPage } from './pages/PayoutsPage'
+import { PaymentsPage } from './pages/PaymentsPage'
 import { BillingPage } from './pages/BillingPage'
 import { SettingsPage } from './pages/SettingsPage'
 
@@ -60,6 +65,7 @@ export default function App() {
                 <Route path="courses/:courseId/learn" element={<LearnPage />} />
                 <Route path="courses/:courseId/learn/:lessonId" element={<LearnPage />} />
                 <Route path="learning" element={<MyLearningPage />} />
+                <Route path="notifications" element={<NotificationsPage />} />
                 <Route path="chat" element={<ChatPage />} />
                 <Route path="chat/:threadId" element={<ChatPage />} />
                 <Route path="live" element={<LiveClassesPage />} />
@@ -77,6 +83,21 @@ export default function App() {
 
                 <Route element={<RequirePermission permission="ViewPlatformAnalytics" />}>
                   <Route path="admin" element={<AdminPage />} />
+                </Route>
+
+                {/*
+                  Gated on the permission each one actually needs rather than on the admin
+                  console's: somebody who can moderate but cannot see platform analytics
+                  should still reach the queue they are there to work.
+                */}
+                <Route element={<RequirePermission permission="ModerateCourses" />}>
+                  <Route path="admin/review" element={<ReviewQueuePage />} />
+                  <Route path="admin/reports" element={<ReportsPage />} />
+                </Route>
+
+                <Route element={<RequirePermission permission="ManageSubscriptions" />}>
+                  <Route path="admin/payouts" element={<PayoutsPage />} />
+                  <Route path="admin/payments" element={<PaymentsPage />} />
                 </Route>
               </Route>
             </Route>

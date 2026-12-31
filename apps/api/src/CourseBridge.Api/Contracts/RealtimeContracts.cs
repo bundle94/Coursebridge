@@ -97,6 +97,11 @@ public record ScheduleLiveClassRequest
     [Required, MaxLength(200)] public string Title { get; init; } = null!;
     [MaxLength(2000)] public string? Description { get; init; }
     [Required] public DateTimeOffset ScheduledFor { get; init; }
+    /// <summary>
+    /// Further occurrences of a repeating class. Each becomes a class of its own at the
+    /// same time of day, so one can be cancelled or rescheduled without touching the rest.
+    /// </summary>
+    public List<DateTimeOffset>? RepeatDates { get; init; }
     [Range(5, 480)] public int DurationMinutes { get; init; } = 60;
 }
 

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import {
   Banknote, BookOpen, CreditCard, Search, ShieldCheck, Users,
 } from 'lucide-react'
@@ -21,12 +21,10 @@ import { PermissionsPanel } from '../features/admin/PermissionsPanel'
 import { SettingsPanel } from '../features/admin/SettingsPanel'
 import { CategoriesPanel } from '../features/admin/CategoriesPanel'
 import { ChangeLogPanel } from '../features/admin/ChangeLogPanel'
-import { ModerationPanel } from '../features/admin/ModerationPanel'
 import { AdvertsPanel } from '../features/admin/AdvertsPanel'
+import { DiscountCodesPanel } from '../features/admin/DiscountCodesPanel'
 import { LiveClassesPanel } from '../features/admin/LiveClassesPanel'
 import { ReviewsPanel } from '../features/admin/ReviewsPanel'
-import { ReportsPanel } from '../features/admin/ReportsPanel'
-import { PayoutsPanel } from '../features/admin/PayoutsPanel'
 import { UserDetailModal } from '../features/admin/UserDetailModal'
 import { adminApi } from '../api/endpoints'
 import { toApiError } from '../api/client'
@@ -37,27 +35,26 @@ import type {
   AdminUser, CourseListItem, PlatformStats, SignupRange, SignupSeries, SubscriptionTier, UserRole,
 } from '../lib/types'
 
-type Tab = 'overview' | 'users' | 'courses' | 'live' | 'reviews' | 'reports' | 'payouts' | 'plans' | 'adverts' | 'config' | 'review'
+type Tab = 'overview' | 'users' | 'courses' | 'live' | 'reviews' | 'plans' | 'adverts' | 'discounts' | 'config'
 
 const TABS: { key: Tab; label: string }[] = [
   { key: 'overview', label: 'Overview' },
   { key: 'users', label: 'Users' },
-  { key: 'review', label: 'Review queue' },
-  { key: 'reports', label: 'Reports' },
   { key: 'courses', label: 'Courses' },
   { key: 'live', label: 'Live classes' },
   { key: 'reviews', label: 'Reviews' },
-  { key: 'payouts', label: 'Payouts' },
   { key: 'plans', label: 'Plans' },
   { key: 'adverts', label: 'Adverts' },
+  { key: 'discounts', label: 'Discounts' },
   { key: 'config', label: 'Configuration' },
 ]
 
 const TAB_KEYS: Tab[] = TABS.map((t) => t.key)
 
 export function AdminPage() {
-  // In the URL so the review queue can be linked to directly - from the admin's own
-  // landing page, among other places.
+  // In the URL so a tab can be linked to directly. Moderation, reports and payouts are
+  // not among these any more - they are worklists people sit in, and each has its own
+  // route and navigation entry.
   const [params, setParams] = useSearchParams()
   const requested = params.get('tab')
   const tab: Tab = TAB_KEYS.includes(requested as Tab) ? (requested as Tab) : 'overview'
@@ -73,7 +70,7 @@ export function AdminPage() {
       />
 
       {/* Scrolls rather than wraps, so ten tabs stay on one line in a narrow window. */}
-      <div className="mb-6 -mx-1 flex gap-1 overflow-x-auto border-b border-line px-1">
+      <div className="mb-3 -mx-1 flex gap-1 overflow-x-auto border-b border-line px-1">
         {TABS.map((item) => (
           <button
             key={item.key}
@@ -93,14 +90,12 @@ export function AdminPage() {
 
       {tab === 'overview' && <OverviewTab />}
       {tab === 'users' && <UsersTab />}
-      {tab === 'review' && <ModerationPanel />}
       {tab === 'courses' && <CoursesTab />}
       {tab === 'live' && <LiveClassesPanel />}
       {tab === 'reviews' && <ReviewsPanel />}
-      {tab === 'reports' && <ReportsPanel />}
-      {tab === 'payouts' && <PayoutsPanel />}
       {tab === 'plans' && <PlansTab />}
       {tab === 'adverts' && <AdvertsPanel />}
+      {tab === 'discounts' && <DiscountCodesPanel />}
       {tab === 'config' && <ConfigTab />}
     </div>
   )
@@ -123,7 +118,7 @@ function OverviewTab() {
 
   if (!stats) {
     return (
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-1.5 sm:grid-cols-2 lg:grid-cols-4">
         {Array.from({ length: 4 }).map((_, i) => (
           <Skeleton key={i} className="h-24 w-full rounded-2xl" />
         ))}
@@ -176,7 +171,7 @@ function OverviewTab() {
 
   return (
     <>
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-1.5 sm:grid-cols-2 lg:grid-cols-4">
         {tiles.map((tile) => (
           <StatTile
             key={tile.label}
@@ -198,7 +193,7 @@ function OverviewTab() {
       {/* Not equal halves: the activity chart carries seven buckets of paired bars and
           wants the width, while the roles ring needs only enough for a 140px circle and
           its legend. */}
-      <div className="mt-3 grid gap-4 lg:grid-cols-[2.1fr_1fr]">
+      <div className="mt-3 grid gap-2 lg:grid-cols-[2.1fr_1fr]">
         <ActivityCard series={series} range={range} />
         <RolesCard series={series} />
       </div>
@@ -790,7 +785,15 @@ function CoursesTab() {
             >
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
-                  <p className="truncate text-[14px] font-medium text-ink">{course.title}</p>
+                  {/* Straight to the course as a student sees it. An admin counts as
+                      the owner for visibility, so a draft opens here too. */}
+                  <Link
+                    to={`/app/courses/${course.slug}`}
+                    className="truncate text-[14px] font-medium text-ink underline-offset-2
+                               transition hover:text-teal-700 hover:underline"
+                  >
+                    {course.title}
+                  </Link>
                   {course.isPublished ? (
                     <Badge tone="success">Published</Badge>
                   ) : (

@@ -12,7 +12,7 @@ namespace CourseBridge.Api.Controllers;
 
 [ApiController]
 [Route("api/courses/{courseId:guid}/reviews")]
-public class ReviewsController(CourseBridgeDbContext db, NotificationMailer mailer) : ControllerBase
+public class ReviewsController(CourseBridgeDbContext db, NotificationMailer mailer, Notifier notifier) : ControllerBase
 {
     public record ReviewListResponse(
         RatingSummaryDto Summary,
@@ -140,7 +140,27 @@ public class ReviewsController(CourseBridgeDbContext db, NotificationMailer mail
 
         // Only the first rating is news; silently emailing on every edit would be noise.
         if (isNew)
+        {
             await mailer.NewCourseReviewAsync(course.CreatorId, course.Title, review.Rating, body, ct);
+
+            // The bell row carries the student's face, unless they review under initials
+            // or anonymously - the same rule the review itself is published under, so the
+            // creator cannot learn from the notification what the page will not tell them.
+            var visibility = await db.UserPreferences
+                .Where(p => p.UserId == userId)
+                .Select(p => p.ReviewVisibility)
+                .FirstOrDefaultAsync(ct);
+            if (visibility == default) visibility = ReviewVisibility.FullName;
+
+            if (review.Student is not null)
+            {
+                notifier.CourseReviewed(
+                    course, review.Student, review.Rating,
+                    Mapping.DisplayNameFor(review.Student.FullName, visibility),
+                    showAvatar: visibility == ReviewVisibility.FullName);
+                await db.SaveChangesAsync(ct);
+            }
+        }
 
         // The author sees their own name; everyone else sees whatever they chose.
         return Ok(review.ToDto(userId));

@@ -3,15 +3,22 @@ import { Drawer } from '../../components/ui/Drawer'
 import { Skeleton } from '../../components/ui/Skeleton'
 import { Pagination } from '../../components/ui/Pagination'
 import { Select } from '../../components/ui/Select'
+import { WeekStrip } from './WeekStrip'
 import { LearningListRow } from './LearningListRow'
 import { enrollmentsApi } from '../../api/endpoints'
 import { useLearningDrawer } from '../../store/learningDrawer'
 import { cn } from '../../lib/cn'
 import type {
-  EnrolledCourse, EnrolmentCounts, EnrolmentFilter, EnrolmentSort,
+  EnrolledCourse, EnrolmentCounts, EnrolmentFilter, EnrolmentSort, LearningWeek,
 } from '../../lib/types'
 
-const PAGE_SIZE = 10
+/**
+ * Deliberately smaller than the page's own list. The drawer is one column in a panel
+ * that also carries tabs, a sort control and the pager itself, so ten rows pushed the
+ * controls out of view - and with a catalogue this size a page size of ten meant the
+ * pager could never appear at all.
+ */
+const PAGE_SIZE = 4
 
 const TABS: { id: EnrolmentFilter; label: string; count: (c: EnrolmentCounts) => number }[] = [
   { id: 'All', label: 'All', count: (c) => c.all },
@@ -37,6 +44,7 @@ export function LearningDrawer() {
   const open = useLearningDrawer((s) => s.open)
   const onClose = useLearningDrawer((s) => s.hide)
 
+  const [week, setWeek] = useState<LearningWeek | null>(null)
   const [filter, setFilter] = useState<EnrolmentFilter>('All')
   const [sort, setSort] = useState<EnrolmentSort>('LastWatched')
   const [page, setPage] = useState(1)
@@ -66,6 +74,20 @@ export function LearningDrawer() {
     }
   }, [open, filter, sort, page, queryKey])
 
+  // Separate from the list: the week does not change when you page or re-sort, so it is
+  // fetched when the panel opens and left alone after that.
+  useEffect(() => {
+    if (!open) return
+    let active = true
+    void enrollmentsApi
+      .week()
+      .then((r) => active && setWeek(r))
+      .catch(() => active && setWeek(null))
+    return () => {
+      active = false
+    }
+  }, [open])
+
   const data = loaded?.key === queryKey ? loaded : null
 
   const choose = (next: EnrolmentFilter) => {
@@ -79,7 +101,7 @@ export function LearningDrawer() {
       onClose={onClose}
       title="My learning"
       description="Everything you are enrolled in, and how far through you are."
-      widthPercent={70}
+      widthPercent={60}
     >
       <div role="tablist" aria-label="Enrolments" className="flex gap-1 border-b border-line">
         {TABS.map((entry) => (
@@ -120,8 +142,14 @@ export function LearningDrawer() {
         null
       ) : (
         <>
-          <div className="mt-4 flex items-center justify-end gap-2">
-            <span id="drawer-sort-label" className="text-[13px] text-ink-faint">Sort</span>
+          <div className="mt-4 flex flex-wrap items-center gap-2">
+            {/* Same 13px as the Sort label, so the whole row reads as one line of controls. */}
+            <span className="text-[13px] font-medium text-ink">This week</span>
+            <span className="text-[13px] text-ink-faint">
+              {week ? `${week.activeDays} active ${week.activeDays === 1 ? 'day' : 'days'}` : ''}
+            </span>
+
+            <span id="drawer-sort-label" className="ml-auto text-[13px] text-ink-faint">Sort</span>
             <Select
               id="drawer-sort"
               ariaLabel="Sort"
@@ -134,6 +162,8 @@ export function LearningDrawer() {
               }}
             />
           </div>
+
+          {week && <WeekStrip week={week} />}
 
           {/* No divider class: each row draws its own bottom border. */}
           <ul className="mt-2">

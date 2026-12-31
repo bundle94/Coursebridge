@@ -46,12 +46,14 @@ public record CourseDetailDto(
     string? Summary,
     string? ThumbnailUrl,
     string Category,
-    IReadOnlyList<string> Prerequisites,
+    IReadOnlyList<PrerequisiteDto> Prerequisites,
     bool IsFree,
     decimal Price,
     string Currency,
     bool IsPublished,
     CreatorSummaryDto Creator,
+    /// <summary>Section headings, in order. Empty for a course that does not group.</summary>
+    IReadOnlyList<CourseSectionDto> Sections,
     IReadOnlyList<LessonDto> Lessons,
     int EnrollmentCount,
     /// <summary>
@@ -68,8 +70,29 @@ public record CourseDetailDto(
     /// <summary>Reviewer feedback. Only sent to the course's own creator or an admin.</summary>
     IReadOnlyList<ReviewNoteDto> ReviewNotes);
 
+/// <summary>
+/// One prerequisite as the reader sees it. <paramref name="Slug"/> is populated only when
+/// the entry points at a course that still exists and is live - a link into something
+/// unpublished or deleted would be a dead end, so the text stands on its own instead.
+/// </summary>
+public record PrerequisiteDto(string Text, Guid? CourseId, string? Slug);
+
+/// <summary>What the editor sends back. A null <paramref name="CourseId"/> is plain text.</summary>
+public record PrerequisiteInput
+{
+    [Required, MaxLength(300)] public string Text { get; init; } = null!;
+    public Guid? CourseId { get; init; }
+}
+
+/// <summary>A course as a typeahead result: enough to show a row and build a link.</summary>
+public record CourseOptionDto(Guid Id, string Title, string Slug, string Category);
+
+public record CourseSectionDto(Guid Id, string Title, int Position);
+
 public record LessonDto(
     Guid Id,
+    /// <summary>The section this lesson sits under, or null when it is ungrouped.</summary>
+    Guid? SectionId,
     string Title,
     string? Description,
     int Position,
@@ -77,7 +100,10 @@ public record LessonDto(
     int DurationSeconds,
     bool IsPreview,
     IReadOnlyList<LessonResourceDto> Resources,
-    LessonProgressDto? Progress);
+    LessonProgressDto? Progress,
+    /// <summary>Automatic-caption state. Only meaningful to the course's own creator.</summary>
+    TranscriptionStatus TranscriptionStatus = TranscriptionStatus.None,
+    string? TranscriptionError = null);
 
 public record LessonResourceDto(Guid Id, LessonResourceKind Kind, string Title, string Url, long SizeBytes);
 
@@ -99,7 +125,7 @@ public record UpsertCourseRequest
     [MaxLength(300)] public string? Summary { get; init; }
     [MaxLength(80)] public string Category { get; init; } = "General";
     public string? ThumbnailUrl { get; init; }
-    public List<string> Prerequisites { get; init; } = new();
+    public List<PrerequisiteInput> Prerequisites { get; init; } = new();
     public bool IsFree { get; init; } = true;
     [Range(0, 100000)] public decimal Price { get; init; }
     [MaxLength(3)] public string Currency { get; init; } = "EUR";
@@ -108,6 +134,8 @@ public record UpsertCourseRequest
 
 public record UpsertLessonRequest
 {
+    /// <summary>Null files the lesson outside every section.</summary>
+    public Guid? SectionId { get; init; }
     [Required, MaxLength(200)] public string Title { get; init; } = null!;
     [MaxLength(4000)] public string? Description { get; init; }
     public int Position { get; init; }
@@ -117,12 +145,105 @@ public record UpsertLessonRequest
     public List<AddResourceRequest> Resources { get; init; } = new();
 }
 
+public record UpsertSectionRequest
+{
+    [Required, MaxLength(200)] public string Title { get; init; } = null!;
+}
+
 public record AddResourceRequest
 {
     [Required] public LessonResourceKind Kind { get; init; }
     [Required, MaxLength(200)] public string Title { get; init; } = null!;
     [Required, MaxLength(1000)] public string Url { get; init; } = null!;
     public long SizeBytes { get; init; }
+}
+
+/// <summary>
+/// One lesson's reach, for the creator's drop-off chart. Counts are of enrolled students,
+/// so <see cref="Started"/> and <see cref="Completed"/> share a denominator and the series
+/// can sit on one axis.
+/// </summary>
+public record LessonReachDto(
+    Guid LessonId,
+    string Title,
+    int Position,
+    Guid? SectionId,
+    string? SectionTitle,
+    /// <summary>Opened it far enough to register any watch time.</summary>
+    int Started,
+    int Completed);
+
+public record CourseReachDto(int Enrolled, IReadOnlyList<LessonReachDto> Lessons);
+
+/// <summary>
+/// What enrolling would cost, with a code applied if one was given and accepted.
+/// The same shape whether or not a code was sent, so the modal has one thing to render.
+/// </summary>
+public record EnrolmentQuoteDto(
+    Guid CourseId,
+    string Title,
+    string? Summary,
+    string? ThumbnailUrl,
+    string Category,
+    int LessonCount,
+    int TotalDurationSeconds,
+    CreatorSummaryDto Creator,
+    bool IsFree,
+    string Currency,
+    /// <summary>The course's list price, before any code.</summary>
+    decimal Price,
+    /// <summary>What this student would actually pay.</summary>
+    decimal Total,
+    decimal DiscountAmount,
+    string? AppliedCode,
+    /// <summary>What the code is called, for the line under the price.</summary>
+    string? DiscountLabel,
+    /// <summary>Set when a code was sent and refused; the modal shows this as is.</summary>
+    string? CodeError);
+
+public record DiscountCodeDto(
+    Guid Id, string Code, string Label, DiscountKind Kind, decimal Value,
+    Guid? CourseId, string? CourseTitle,
+    DateTimeOffset? StartsAt, DateTimeOffset? EndsAt,
+    int MaxRedemptions, int Redemptions, bool IsActive, bool IsLive);
+
+public record UpsertDiscountCodeRequest
+{
+    [Required, MaxLength(40)] public string Code { get; init; } = null!;
+    [Required, MaxLength(120)] public string Label { get; init; } = null!;
+    [Required] public DiscountKind Kind { get; init; }
+    [Range(0.01, 100000)] public decimal Value { get; init; }
+    public Guid? CourseId { get; init; }
+    public DateTimeOffset? StartsAt { get; init; }
+    public DateTimeOffset? EndsAt { get; init; }
+    [Range(0, 1000000)] public int MaxRedemptions { get; init; }
+    public bool IsActive { get; init; } = true;
+}
+
+/// <summary>
+/// Where to send the browser to pay. <paramref name="Enrolled"/> is true when there was
+/// nothing to pay - a free course, or a code that took the total to zero - in which case
+/// the enrolment already exists and there is no URL.
+/// </summary>
+public record CheckoutSessionDto(string? Url, bool Enrolled, Guid? NextLessonId);
+
+public record CheckoutRequest
+{
+    [MaxLength(40)] public string? DiscountCode { get; init; }
+}
+
+public record EnrolRequest
+{
+    [MaxLength(40)] public string? DiscountCode { get; init; }
+}
+
+public record LessonNoteDto(
+    Guid Id, int Seconds, string Body, DateTimeOffset CreatedAt, DateTimeOffset? UpdatedAt);
+
+public record UpsertLessonNoteRequest
+{
+    [Range(0, 86400)] public int Seconds { get; init; }
+    [Required, MaxLength(2000)] public string Body { get; init; } = null!;
 }
 
 public record ProgressPingRequest
@@ -191,7 +312,7 @@ public record ModerationQueueItemDto(
 
 public record ModerationDetailDto(
     Guid Id, string Title, string Slug, string Description, string? Summary, string Category,
-    IReadOnlyList<string> Prerequisites, bool IsFree, decimal Price, string Currency,
+    IReadOnlyList<PrerequisiteDto> Prerequisites, bool IsFree, decimal Price, string Currency,
     CreatorSummaryDto Creator, CourseReviewStatus ReviewStatus,
     DateTimeOffset? SubmittedForReviewAt, DateTimeOffset? ReviewedAt, string? ReviewedBy,
     IReadOnlyList<LessonDto> Lessons, IReadOnlyList<ReviewNoteDto> Notes);
@@ -222,7 +343,14 @@ public record EnrolledCourseDto(
     /// <summary>Title of the next unfinished lesson, so the card can name it.</summary>
     string? NextLessonTitle,
     /// <summary>Last time any lesson in this course was watched. Null if never opened.</summary>
-    DateTimeOffset? LastWatchedAt);
+    DateTimeOffset? LastWatchedAt,
+    /// <summary>
+    /// Runtime of the lessons still unwatched, so the list can say how much is left
+    /// rather than how many items are left. Summed from the actual lessons rather than
+    /// scaled from a percentage: lessons vary enough in length that a pro-rata estimate
+    /// would be wrong in exactly the cases somebody is relying on it.
+    /// </summary>
+    int RemainingSeconds);
 
 /// <summary>How the enrolment list is ordered. Last watched is the default: this is the
 /// page someone opens to carry on, so the thing they were last doing belongs at the top.</summary>
@@ -264,6 +392,16 @@ public record LearningStatsDto(
     int CoursesCompleted,
     /// <summary>When watch-time recording began, so a short history can be explained.</summary>
     DateOnly? TrackingSince);
+
+/// <summary>One day of the current week, for the activity strip.</summary>
+public record LearningDayDto(DateOnly Date, bool Active, bool IsToday);
+
+/// <summary>
+/// Monday to Sunday of the week in progress, each day flagged for whether anything was
+/// watched. Read from the daily totals, so a day counts when time was actually watched
+/// rather than when a lesson happened to be marked complete.
+/// </summary>
+public record LearningWeekDto(IReadOnlyList<LearningDayDto> Days, int ActiveDays);
 
 /// <summary>How the range dropdown over the watch-time chart is expressed.</summary>
 public enum WatchRange { Week, Month, Year }
@@ -344,3 +482,16 @@ public record PromotedCourseDto(
 /// read as help.
 /// </summary>
 public record CourseRecommendationDto(CourseListItemDto Course, string Reason);
+
+/// <summary>One course in the trending row, with how many people it counted.</summary>
+public record TrendingCourseDto(CourseListItemDto Course, int Learners);
+
+/// <summary>
+/// What the platform is working through. <c>ThisWeek</c> says which question the figures
+/// actually answer - a quiet week falls back to all-time enrolments, and the client has
+/// to know, because "this week" would otherwise be a claim the numbers do not support.
+/// </summary>
+public record TrendingDto(IReadOnlyList<TrendingCourseDto> Items, bool ThisWeek);
+
+/// <summary>A catalogue category and how many published courses it holds.</summary>
+public record CategoryCountDto(string Name, int Count);

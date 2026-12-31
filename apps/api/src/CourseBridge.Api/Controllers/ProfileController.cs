@@ -157,6 +157,7 @@ public class ProfileController(
         p.EmailOnLiveClassScheduled = request.EmailOnLiveClassScheduled;
         p.PlaybackSpeed = Math.Clamp(request.PlaybackSpeed, 0.5m, 2.0m);
         p.AutoplayNextLesson = request.AutoplayNextLesson;
+        p.SoundOnNewMessage = request.SoundOnNewMessage;
         p.UpdatedAt = DateTimeOffset.UtcNow;
 
         await db.SaveChangesAsync(ct);

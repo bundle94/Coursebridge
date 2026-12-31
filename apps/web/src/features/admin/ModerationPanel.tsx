@@ -3,6 +3,7 @@ import {
   ArrowLeft, CheckCircle2, Clock, FileText, MessageSquareWarning, PlayCircle, ShieldCheck, XCircle,
 } from 'lucide-react'
 import { Avatar } from '../../components/ui/Avatar'
+import { RichText } from '../../components/ui/RichText'
 import { Badge } from '../../components/ui/Badge'
 import { Button } from '../../components/ui/Button'
 import { EmptyState } from '../../components/ui/EmptyState'
@@ -14,6 +15,7 @@ import { toApiError } from '../../api/client'
 import { resolveMedia } from '../../lib/media'
 import { LessonVideoModal } from '../../components/LessonVideoModal'
 import { toast } from '../../store/toast'
+import { useAdminBadges } from '../../store/adminBadges'
 import { clock, duration, money, relativeTime } from '../../lib/format'
 import { cn } from '../../lib/cn'
 import type { CourseReviewStatus, Lesson, ModerationDetail, ModerationQueueItem } from '../../lib/types'
@@ -24,6 +26,7 @@ import type { CourseReviewStatus, Lesson, ModerationDetail, ModerationQueueItem 
 export function ModerationPanel() {
   const [queue, setQueue] = useState<ModerationQueueItem[] | null>(null)
   const [reviewing, setReviewing] = useState<string | null>(null)
+  const refreshBadges = useAdminBadges((state) => state.refresh)
 
   const load = () => {
     void moderationApi.queue().then(setQueue).catch(() => setQueue([]))
@@ -38,6 +41,8 @@ export function ModerationPanel() {
         onDone={() => {
           setReviewing(null)
           load()
+          // A decided course has left the queue the nav badge counts.
+          void refreshBadges()
         }}
       />
     )
@@ -183,13 +188,11 @@ function ReviewScreen({ courseId, onDone }: { courseId: string; onDone: () => vo
           </div>
         </div>
 
-        <p className="mt-4 whitespace-pre-line text-[14.5px] leading-relaxed text-ink-muted">
-          {course.description}
-        </p>
+        <RichText html={course.description} className="mt-4 text-[14.5px]" />
 
         {course.prerequisites.length > 0 && (
           <p className="mt-3 text-[13px] text-ink-faint">
-            Prerequisites: {course.prerequisites.join(' · ')}
+            Prerequisites: {course.prerequisites.map((p) => p.text).join(' · ')}
           </p>
         )}
       </section>

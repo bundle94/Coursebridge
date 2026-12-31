@@ -11,6 +11,7 @@ using CourseBridge.Infrastructure.Persistence;
 using CourseBridge.Infrastructure.Security;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.StaticFiles;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
@@ -41,6 +42,7 @@ builder.Services.AddScoped<AccessService>();
 builder.Services.AddScoped<PlanService>();
 builder.Services.AddScoped<PreferenceService>();
 builder.Services.AddScoped<NotificationMailer>();
+builder.Services.AddScoped<Notifier>();
 builder.Services.AddSingleton<ChatPresence>();
 builder.Services.AddScoped<CourseBridge.Api.Configuration.PermissionMatrix>();
 builder.Services.AddScoped<CourseBridge.Api.Configuration.PlatformSettings>();
@@ -97,7 +99,25 @@ else
 }
 
 // Closes live classes whose scheduled end has passed.
+builder.Services.Configure<TurnOptions>(builder.Configuration.GetSection(TurnOptions.SectionName));
+builder.Services.AddSingleton<IceServers>();
+builder.Services.AddScoped<Discounts>();
+builder.Services.AddScoped<Enrolments>();
+builder.Services.Configure<StripeOptions>(builder.Configuration.GetSection(StripeOptions.SectionName));
 builder.Services.AddHostedService<LiveClassSweeper>();
+
+// Speech recognition for lesson videos. The worker runs regardless of configuration and
+// does nothing until both the admin toggle and a provider key are present, so turning the
+// feature on is a settings change rather than a deploy.
+builder.Services.Configure<TranscriptionOptions>(
+    builder.Configuration.GetSection(TranscriptionOptions.SectionName));
+builder.Services.AddHttpClient<DeepgramTranscriber>(client =>
+{
+    // Recognition is roughly real-time-over-ten, but a long video on a slow fetch can
+    // still take minutes; the default 100 seconds would cut most lessons short.
+    client.Timeout = TimeSpan.FromMinutes(15);
+});
+builder.Services.AddHostedService<TranscriptionSweeper>();
 
 var smtp = builder.Configuration.GetSection(SmtpOptions.SectionName).Get<SmtpOptions>();
 if (smtp?.Enabled == true)
@@ -202,9 +222,20 @@ else
 }
 
 Directory.CreateDirectory(Path.Combine(app.Environment.ContentRootPath, "wwwroot", "uploads"));
-app.UseStaticFiles();
 
+// CORS before the static files, not after. Static files short-circuit the pipeline and
+// write their response there and then, so anything registered later never sees them -
+// which left uploaded PDFs with no Access-Control-Allow-Origin. A plain <a href> was
+// fine, because a navigation is not a cross-origin read, but the in-page reader fetches
+// the bytes and the browser blocked it.
 app.UseCors();
+
+// Static files refuse anything whose extension they cannot name a type for, so a .vtt
+// subtitle track 404s out of the box. Mapped explicitly rather than by switching on
+// ServeUnknownFileTypes, which would hand out every other unrecognised file too.
+var contentTypes = new FileExtensionContentTypeProvider();
+contentTypes.Mappings[".vtt"] = "text/vtt";
+app.UseStaticFiles(new StaticFileOptions { ContentTypeProvider = contentTypes });
 app.UseAuthentication();
 app.UseAuthorization();
 
@@ -213,8 +244,16 @@ app.MapHub<ChatHub>("/hubs/chat");
 app.MapHub<LiveClassHub>("/hubs/live-class");
 app.MapGet("/health", () => Results.Ok(new { status = "ok", at = DateTimeOffset.UtcNow }));
 
-// Apply migrations and seed demo data on start-up in development.
-if (app.Environment.IsDevelopment() || app.Configuration.GetValue<bool>("Database:MigrateOnStartup"))
+// Apply migrations on start-up, and seed demo data - but these are two decisions, not
+// one. A deployment wants the schema brought up to date; it emphatically does not want
+// seven demo accounts with a published password, one of them an administrator, appearing
+// in an empty production database on first boot.
+var migrateOnStartup =
+    app.Environment.IsDevelopment() || app.Configuration.GetValue<bool>("Database:MigrateOnStartup");
+var seedDemoData =
+    app.Configuration.GetValue("Database:SeedDemoData", app.Environment.IsDevelopment());
+
+if (migrateOnStartup)
 {
     using var scope = app.Services.CreateScope();
     var db = scope.ServiceProvider.GetRequiredService<CourseBridgeDbContext>();
@@ -222,7 +261,11 @@ if (app.Environment.IsDevelopment() || app.Configuration.GetValue<bool>("Databas
     try
     {
         await db.Database.MigrateAsync();
-        await DemoSeeder.SeedAsync(db, scope.ServiceProvider.GetRequiredService<IPasswordHasher>(), logger);
+
+        if (seedDemoData)
+        {
+            await DemoSeeder.SeedAsync(db, scope.ServiceProvider.GetRequiredService<IPasswordHasher>(), logger);
+        }
     }
     catch (Exception ex)
     {

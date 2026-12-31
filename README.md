@@ -254,27 +254,39 @@ contents are nonsense, and proving otherwise would need ffmpeg.
 ### Where uploads live
 
 Local disk by default (`wwwroot/uploads`), so the project runs with nothing extra. Point
-`Storage:Provider` at `S3` to use Garage, MinIO, Ceph or AWS instead:
+`Storage:Provider` at `S3` for any S3-compatible store — R2, Garage, MinIO, Ceph or AWS.
+
+**Cloudflare R2** is what the committed defaults are tuned for. Four values per deployment,
+the rest already correct in `appsettings.json`:
 
 ```
 Storage__Provider=S3
-Storage__ServiceUrl=https://garage.example.com
-Storage__Bucket=coursebridge
-Storage__AccessKey=...
-Storage__SecretKey=...
-Storage__Region=garage
-Storage__PublicBaseUrl=https://files.example.com/coursebridge
+Storage__ServiceUrl=https://<account-id>.r2.cloudflarestorage.com
+Storage__PublicBaseUrl=https://media.<your-domain>
+Storage__AccessKey=<R2 access key id>
+Storage__SecretKey=<R2 secret access key>
 ```
+
+Keys go in environment variables or user-secrets, never in `appsettings.json` — it is in git.
+
+R2 bills storage and operations but **not egress**, which is what makes it the right home
+for lesson video: serving the same file a thousand times costs nothing in bandwidth.
+
+**Garage or MinIO** instead: the same five, plus `Storage__Region=garage` and
+`Storage__DisablePayloadSigning=true`. Garage rejects the SDK's streaming signature, and
+wants a region name it then ignores.
 
 Add `Storage__PresignMedia=true` to serve lesson video and attachments as signed URLs that
 expire, so the bucket can be private and a leaked link stops working. Avatars and cover art
 stay on stable public URLs — they are meant to be seen, and signing them would defeat
-browser caching for no gain.
+browser caching for no gain. A signature also changes the URL on every request, so presigned
+objects miss the CDN and each range request reaches the store; `PresignLifetimeMinutes`
+(default 360) is the dial if that ever costs more than it protects.
 
-`PublicBaseUrl` is the read address handed to browsers — Garage's own web endpoint, or a CDN
-in front of it. Media then streams straight from the store and never passes through the API.
-A half-filled S3 configuration refuses to start rather than quietly writing to a disk the
-next deploy throws away.
+`PublicBaseUrl` is the read address handed to browsers — an R2 custom domain, Garage's own
+web endpoint, or a CDN in front of either. Media then streams straight from the store and
+never passes through the API. A half-filled S3 configuration refuses to start rather than
+quietly writing to a disk the next deploy throws away.
 
 ### Video delivery
 

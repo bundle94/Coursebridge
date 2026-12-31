@@ -106,6 +106,29 @@ public class S3FileStorage(
         }
     }
 
+    public async Task<StoredFile> SaveTextAsync(
+        string content, string folder, string extension, string contentType,
+        CancellationToken ct = default)
+    {
+        var safeFolder = string.Concat(folder.Where(c => char.IsLetterOrDigit(c) || c is '-' or '_' or '/'));
+        var key = $"{options.KeyPrefix}{safeFolder}/{Guid.NewGuid():N}{extension}".TrimStart('/');
+        var bytes = System.Text.Encoding.UTF8.GetBytes(content);
+
+        // Small and already in memory, so no staging file is needed here.
+        using var stream = new MemoryStream(bytes);
+        await client.PutObjectAsync(new PutObjectRequest
+        {
+            BucketName = options.Bucket,
+            Key = key,
+            InputStream = stream,
+            ContentType = contentType,
+            DisablePayloadSigning = options.SkipPayloadSigning,
+        }, ct);
+
+        logger.LogInformation("Stored generated {Key} in {Bucket} ({Size} bytes)", key, options.Bucket, bytes.Length);
+        return new StoredFile(UrlFor(key), Path.GetFileName(key), bytes.Length, contentType);
+    }
+
     public bool Delete(string url)
     {
         var key = KeyFrom(url);

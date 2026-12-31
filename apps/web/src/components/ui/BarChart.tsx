@@ -44,7 +44,18 @@ export function BarChart({
 
   if (labels.length === 0 || series.length === 0) {
     return (
-      <p className={cn('py-12 text-center text-[13.5px] text-ink-faint', className)}>{emptyMessage}</p>
+      // Held to the plot's own height rather than sized to the sentence: a card that
+      // shrinks to a single line when a week is quiet makes everything below it jump up
+      // the page, and the dropdown that would let you pick a busier range moves with it.
+      <p
+        style={{ minHeight: height }}
+        className={cn(
+          'flex items-center justify-center px-4 text-center text-[13.5px] text-ink-faint',
+          className,
+        )}
+      >
+        {emptyMessage}
+      </p>
     )
   }
 

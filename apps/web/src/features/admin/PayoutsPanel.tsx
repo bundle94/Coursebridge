@@ -1,26 +1,42 @@
-import { useEffect, useState } from 'react'
-import { Coins, HandCoins, Receipt, Wallet } from 'lucide-react'
+import { useCallback, useEffect, useState } from 'react'
+import { Coins, HandCoins, Receipt, Send, Wallet } from 'lucide-react'
 import { Avatar } from '../../components/ui/Avatar'
+import { Badge } from '../../components/ui/Badge'
+import { Button } from '../../components/ui/Button'
+import { Modal } from '../../components/ui/Modal'
+import { Input, Textarea } from '../../components/ui/Field'
+import { Switch } from '../../components/ui/Switch'
 import { Skeleton } from '../../components/ui/Skeleton'
 import { EmptyState } from '../../components/ui/EmptyState'
 import { adminApi } from '../../api/endpoints'
+import { toApiError } from '../../api/client'
+import { toast } from '../../store/toast'
+import { useAdminBadges } from '../../store/adminBadges'
 import { money, relativeTime } from '../../lib/format'
-import type { PayoutSummary } from '../../lib/types'
+import type { CreatorPayout, PayoutRecord, PayoutSummary } from '../../lib/types'
 
 /**
- * What the platform owes each creator.
+ * What the platform owes each creator, and what it has already sent.
  *
- * Every figure comes from the snapshot taken when the sale happened - AmountPaid,
- * PlatformFee and CreatorEarnings are written onto the enrolment row and never recomputed.
- * Deriving them from today's commission rate instead would silently rewrite what a creator
- * earned every time an administrator edited that rate.
+ * Earnings come from the snapshot taken when the sale happened - AmountPaid, PlatformFee
+ * and CreatorEarnings are written onto the enrolment row and never recomputed. Deriving
+ * them from today's commission rate instead would silently rewrite what a creator earned
+ * every time an administrator edited that rate.
+ *
+ * Payments are a separate ledger, and outstanding is the difference. There is still no
+ * payment provider: recording a payout here says "I sent this by other means", which is
+ * why it asks for a bank reference rather than offering to transfer anything.
  */
 export function PayoutsPanel() {
   const [data, setData] = useState<PayoutSummary | null>(null)
+  const [paying, setPaying] = useState<CreatorPayout | null>(null)
+  const refreshBadges = useAdminBadges((state) => state.refresh)
 
-  useEffect(() => {
+  const load = useCallback(() => {
     void adminApi.payouts().then(setData).catch(() => setData(null))
   }, [])
+
+  useEffect(load, [load])
 
   if (!data) {
     return (
@@ -35,7 +51,7 @@ export function PayoutsPanel() {
 
   return (
     <>
-      <div className="grid gap-4 sm:grid-cols-3">
+      <div className="grid gap-4 sm:grid-cols-4">
         <Tile
           icon={<Receipt className="h-4 w-4" />}
           label="Gross sales"
@@ -49,18 +65,28 @@ export function PayoutsPanel() {
           hint="Commission, as charged at the time"
         />
         <Tile
+          icon={<Send className="h-4 w-4" />}
+          label="Paid out"
+          value={money(data.totalPaidOut, currency)}
+          hint="Sent, or in flight"
+        />
+        <Tile
           icon={<HandCoins className="h-4 w-4" />}
-          label="Owed to creators"
-          value={money(data.creatorEarnings, currency)}
-          hint="Earned, not yet paid out"
+          label="Outstanding"
+          value={money(data.totalOutstanding, currency)}
+          hint={
+            data.awaitingPayout === 0
+              ? 'Everyone is settled'
+              : `${data.awaitingPayout} ${data.awaitingPayout === 1 ? 'creator' : 'creators'} awaiting payment`
+          }
         />
       </div>
 
-      {/* Earnings are not payments, and saying so avoids a nasty misreading. */}
+      {/* The platform still sends no money itself, and saying so avoids a nasty misreading. */}
       <p className="mt-4 rounded-xl border border-line bg-sunken/60 px-4 py-3 text-[13px] leading-relaxed text-ink-muted">
-        These are <strong className="font-medium text-ink">earnings, not payments</strong>.
-        Nothing here records money actually sent — there is no payment provider wired up yet,
-        so treat this as what would be owed if you settled today.
+        There is no payment provider wired up, so nothing here moves money. Recording a payout{' '}
+        <strong className="font-medium text-ink">logs a transfer you made elsewhere</strong> and
+        subtracts it from what the creator is owed.
       </p>
 
       {data.creators.length === 0 ? (
@@ -84,26 +110,201 @@ export function PayoutsPanel() {
                   <Avatar name={creator.fullName} src={creator.avatarUrl} size="sm" />
 
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-[14px] font-medium text-ink">{creator.fullName}</p>
+                    <p className="flex items-center gap-2 truncate text-[14px] font-medium text-ink">
+                      {creator.fullName}
+                      {creator.inFlight > 0 && (
+                        <Badge tone="amber">{money(creator.inFlight, currency)} in flight</Badge>
+                      )}
+                      {creator.outstanding === 0 && creator.inFlight === 0 && (
+                        <Badge tone="muted">Settled</Badge>
+                      )}
+                    </p>
                     <p className="truncate text-[12.5px] text-ink-faint">
                       {creator.email} · {creator.paidEnrolments}{' '}
                       {creator.paidEnrolments === 1 ? 'sale' : 'sales'}
-                      {creator.lastSaleAt && ` · last ${relativeTime(creator.lastSaleAt)}`}
+                      {creator.lastSaleAt && ` · last sale ${relativeTime(creator.lastSaleAt)}`}
+                      {creator.lastPaidAt && ` · last paid ${relativeTime(creator.lastPaidAt)}`}
                     </p>
                   </div>
 
                   <div className="flex items-center gap-6 tabular-nums">
-                    <Figure label="Gross" value={money(creator.grossSales, currency)} muted />
-                    <Figure label="Fee" value={money(creator.platformFee, currency)} muted />
-                    <Figure label="Owed" value={money(creator.earnings, currency)} />
+                    <Figure label="Earned" value={money(creator.earnings, currency)} muted />
+                    <Figure label="Paid" value={money(creator.paidOut, currency)} muted />
+                    <Figure label="Outstanding" value={money(creator.outstanding, currency)} />
                   </div>
+
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => setPaying(creator)}
+                    disabled={creator.outstanding === 0}
+                  >
+                    Record payout
+                  </Button>
                 </li>
               ))}
             </ul>
           </div>
         </div>
       )}
+
+      <RecordPayoutModal
+        creator={paying}
+        currency={currency}
+        onClose={() => setPaying(null)}
+        onSaved={() => {
+          setPaying(null)
+          load()
+          // The badge counts creators still owed money; this one may have just left that set.
+          void refreshBadges()
+        }}
+      />
     </>
+  )
+}
+
+/**
+ * Records a transfer against one creator.
+ *
+ * The amount is editable and defaults to the full outstanding balance rather than being
+ * fixed to it, because part payments happen and because the balance can move between this
+ * screen loading and the button being pressed.
+ */
+function RecordPayoutModal({
+  creator,
+  currency,
+  onClose,
+  onSaved,
+}: {
+  creator: CreatorPayout | null
+  currency: string
+  onClose: () => void
+  onSaved: () => void
+}) {
+  // Keyed on the creator so reopening for somebody else resets the form, without an effect
+  // that would blank what is being typed on every unrelated render.
+  const [form, setForm] = useState<{ key: string; amount: string; reference: string; note: string; paid: boolean }>(
+    { key: '', amount: '', reference: '', note: '', paid: true },
+  )
+  const [saving, setSaving] = useState(false)
+  const [history, setHistory] = useState<PayoutRecord[]>([])
+
+  const key = creator?.creatorId ?? ''
+  const current = form.key === key
+    ? form
+    : { key, amount: creator ? creator.outstanding.toFixed(2) : '', reference: '', note: '', paid: true }
+
+  useEffect(() => {
+    if (!creator) return
+    void adminApi.payoutHistory(creator.creatorId).then(setHistory).catch(() => setHistory([]))
+  }, [creator])
+
+  if (!creator) return <Modal open={false} onClose={onClose} title=""><span /></Modal>
+
+  const amount = Number(current.amount)
+  const invalid = !Number.isFinite(amount) || amount <= 0
+  const overpaying = amount > creator.outstanding
+
+  const save = async () => {
+    setSaving(true)
+    try {
+      await adminApi.recordPayout(creator.creatorId, {
+        amount,
+        reference: current.reference.trim() || undefined,
+        note: current.note.trim() || undefined,
+        alreadyPaid: current.paid,
+      })
+      toast.success(
+        current.paid
+          ? `${money(amount, currency)} recorded as paid to ${creator.fullName}.`
+          : `${money(amount, currency)} marked as in flight to ${creator.fullName}.`,
+      )
+      onSaved()
+    } catch (err) {
+      toast.error(toApiError(err).message)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={`Pay ${creator.fullName}`}
+      description={`${money(creator.outstanding, currency)} outstanding of ${money(creator.earnings, currency)} earned.`}
+      size="lg"
+    >
+      <div className="space-y-3">
+        <Input
+          label={`Amount (${currency})`}
+          type="number"
+          step="0.01"
+          min="0"
+          value={current.amount}
+          onChange={(e) => setForm({ ...current, amount: e.target.value })}
+          error={overpaying ? 'More than this creator is owed.' : null}
+          hint={overpaying ? undefined : 'Defaults to the full outstanding balance.'}
+        />
+
+        <Input
+          label="Reference"
+          placeholder="Bank or provider reference"
+          value={current.reference}
+          onChange={(e) => setForm({ ...current, reference: e.target.value })}
+          hint="So this row can be matched against a statement later."
+        />
+
+        <Textarea
+          label="Note"
+          rows={2}
+          placeholder="Optional"
+          value={current.note}
+          onChange={(e) => setForm({ ...current, note: e.target.value })}
+        />
+
+        <Switch
+          label="The money has already landed"
+          description="Leave off for a transfer still clearing — it counts against the balance either way, and you can confirm it later."
+          checked={current.paid}
+          onChange={(next) => setForm({ ...current, paid: next })}
+        />
+
+        {history.length > 0 && (
+          <div className="rounded-xl border border-line bg-sunken/50 px-4 py-3">
+            <p className="mb-2 text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-faint">
+              Previous payouts
+            </p>
+            <ul className="space-y-1.5">
+              {history.slice(0, 5).map((record) => (
+                <li key={record.id} className="flex items-center gap-2 text-[13px]">
+                  <span className="font-medium tabular-nums text-ink">
+                    {money(record.amount, record.currency)}
+                  </span>
+                  <Badge tone={record.status === 'Paid' ? 'teal' : record.status === 'Pending' ? 'amber' : 'muted'}>
+                    {record.status === 'Pending' ? 'In flight' : record.status}
+                  </Badge>
+                  <span className="truncate text-ink-faint">
+                    {relativeTime(record.paidAt ?? record.createdAt)}
+                    {record.reference && ` · ${record.reference}`}
+                    {record.recordedByName && ` · ${record.recordedByName}`}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        <div className="flex justify-end gap-2 pt-1">
+          <Button variant="ghost" onClick={onClose} disabled={saving}>
+            Cancel
+          </Button>
+          <Button onClick={() => void save()} disabled={invalid || overpaying} loading={saving}>
+            Record payout
+          </Button>
+        </div>
+      </div>
+    </Modal>
   )
 }
 

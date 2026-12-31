@@ -38,7 +38,7 @@ export function SettingsPage() {
     <div className="mx-auto max-w-2xl">
       <PageHeader title="Settings" description="Your profile, your account, and how CourseBridge behaves for you." />
 
-      <div role="tablist" aria-label="Settings sections" className="mb-6 flex gap-1 border-b border-line">
+      <div role="tablist" aria-label="Settings sections" className="mb-3 flex gap-1 border-b border-line">
         {TABS.map((entry) => (
           <button
             key={entry.id}
@@ -60,7 +60,7 @@ export function SettingsPage() {
       {tab === 'profile' && <ProfileTab user={user} refreshProfile={refreshProfile} />}
 
       {tab === 'security' && (
-        <div className="space-y-6 pb-6">
+        <div className="space-y-3 pb-6">
           <ChangeEmail />
           <ChangePassword />
 
@@ -72,7 +72,7 @@ export function SettingsPage() {
       )}
 
       {tab === 'preferences' && (
-        <div className="space-y-6">
+        <div className="space-y-3">
           <ProfileDetailsCard />
           <NotificationSettings />
           <PreferencesPanel />
@@ -141,7 +141,7 @@ function ProfileTab({
   }
 
   return (
-    <form onSubmit={save} className="space-y-6 pb-6">
+    <form onSubmit={save} className="space-y-3 pb-6">
       <section className="card p-6">
         <h2 className="mb-5 font-display text-[16px] font-semibold text-ink">Photo</h2>
         <div className="flex items-center gap-5">

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { Link } from 'react-router-dom'
 import {
-  ArrowLeft, FileText, Mic, Paperclip, Reply, Search, Send, Trash2,
+  ArrowLeft, FileText, Mic, Paperclip, PhoneMissed, Reply, Search, Send, Trash2,
   Megaphone, Video as VideoIcon, WifiOff, X,
 } from 'lucide-react'
 import { PageHeader } from '../components/AppShell'
@@ -10,6 +10,7 @@ import { Avatar } from '../components/ui/Avatar'
 import { Button } from '../components/ui/Button'
 import { EmptyState } from '../components/ui/EmptyState'
 import { Skeleton } from '../components/ui/Skeleton'
+import { Switch } from '../components/ui/Switch'
 import { EmojiPicker } from '../components/EmojiPicker'
 import { VoiceNote } from '../components/VoiceNote'
 import { UpgradePrompt } from '../components/UpgradePrompt'
@@ -118,6 +119,8 @@ export function ChatPage() {
 
   // Filtering the conversation list itself - distinct from searching inside one.
   const [listFilter, setListFilter] = useState('')
+  // Which box the rail is showing: the people picker, or the filter over what is here.
+  const [newChat, setNewChat] = useState(false)
   const [listScope, setListScope] = useState<'all' | 'private' | 'groups'>('all')
   const { ask, dialogProps } = useConfirm()
 
@@ -442,23 +445,40 @@ export function ChatPage() {
           )}
         >
           <div className="space-y-2.5 border-b border-line px-4 py-3">
-            <h2 className="font-display text-[14px] font-semibold text-ink">
-              Conversations {threads && threads.length > 0 && `(${threads.length})`}
-            </h2>
-            {canStartConversations && (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="font-display text-[14px] font-semibold text-ink">
+                Conversations {threads && threads.length > 0 && `(${threads.length})`}
+              </h2>
+
+              {/* One box at a time. Two search fields stacked in a 320px rail were easy
+                  to confuse - both look like search, but one reaches people you have
+                  never spoken to and the other only filters what is already here. */}
+              {canStartConversations && (
+                <Switch
+                  size="sm"
+                  label="New chat"
+                  checked={newChat}
+                  onChange={setNewChat}
+                />
+              )}
+            </div>
+
+            {canStartConversations && newChat ? (
               <PeopleSearch
                 placeholder={isAdmin ? 'Message anyone…' : 'Message a student…'}
                 emptyHint={isAdmin ? 'No other accounts yet.' : 'No students enrolled in your courses yet.'}
                 onOpened={(threadId) => {
                   void chatApi.threads().then(setThreads).catch(() => undefined)
+                  // Back to the list: the chat they asked for is now open, and leaving
+                  // the picker up would hide the conversation they just started.
+                  setNewChat(false)
                   navigate(`/app/chat/${threadId}`)
                 }}
               />
-            )}
+            ) : null}
 
-            {/* Filtering what is already here. Distinct from the box above, which goes
-                looking for people you have never spoken to. */}
-            {threads !== null && threads.length > 0 && (
+            {/* Filtering what is already here. Hidden while the picker is up. */}
+            {!newChat && threads !== null && threads.length > 0 && (
               <>
                 <div className="relative">
                   <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-faint" />
@@ -759,6 +779,21 @@ export function ChatPage() {
                     const mine = message.senderId === user?.id
                     const previous = messages[index - 1]
                     const grouped = previous?.senderId === message.senderId
+
+                    // Something the platform recorded, not something anyone said. Centred
+                    // and unattributed: a missed call in a speech bubble reads as the
+                    // caller having typed the words "Missed call".
+                    if (message.kind === 'System') {
+                      return (
+                        <div key={message.id} className="flex justify-center py-1">
+                          <span className="inline-flex items-center gap-1.5 rounded-full bg-sunken px-3 py-1 text-[12.5px] text-ink-muted">
+                            <PhoneMissed className="h-3.5 w-3.5 text-ink-faint" aria-hidden />
+                            {mine ? message.body : `${message.senderName.split(' ')[0]} · ${message.body?.toLowerCase()}`}
+                            <span className="text-ink-faint">{relativeTime(message.sentAt)}</span>
+                          </span>
+                        </div>
+                      )
+                    }
 
                     return (
                       <div

@@ -1,0 +1,95 @@
+# Render blueprint. Create it once with New > Blueprint, pointed at this repo.
+#
+# Everything marked `sync: false` is a secret or a per-deployment address: Render prompts
+# for it on first deploy and never stores it in git.
+
+databases:
+  - name: coursebridge-db
+    databaseName: coursebridge
+    user: coursebridge
+    plan: basic-256mb
+
+services:
+  # ---- API -------------------------------------------------------------------
+  - type: web
+    name: coursebridge-api
+    runtime: docker
+    dockerfilePath: ./apps/api/Dockerfile
+    # The build context is the repo root: the Dockerfile copies from apps/api/.
+    dockerContext: .
+    plan: starter
+    healthCheckPath: /health
+    envVars:
+      - key: ASPNETCORE_ENVIRONMENT
+        value: Production
+
+      - key: ConnectionStrings__Postgres
+        fromDatabase:
+          name: coursebridge-db
+          property: connectionString
+
+      # Brings the schema up to date on boot. The demo seeder stays off - it would write
+      # seven accounts with a published password into an empty production database.
+      - key: Database__MigrateOnStartup
+        value: "true"
+      - key: Database__SeedDemoData
+        value: "false"
+
+      # At least 32 characters. Render generates and stores one.
+      - key: Jwt__SigningKey
+        generateValue: true
+
+      # The browser origin allowed to call the API with credentials. Must be the exact
+      # scheme and host of the static site below - no trailing slash.
+      - key: Cors__Origins__0
+        sync: false
+
+      # ---- Cloudflare R2 ----
+      - key: Storage__Provider
+        value: S3
+      - key: Storage__Bucket
+        value: coursebridge
+      - key: Storage__ServiceUrl      # https://<account-id>.r2.cloudflarestorage.com
+        sync: false
+      - key: Storage__PublicBaseUrl   # https://media.<your-domain>
+        sync: false
+      - key: Storage__AccessKey
+        sync: false
+      - key: Storage__SecretKey
+        sync: false
+      - key: Storage__PresignMedia
+        value: "true"
+
+      # ---- Stripe ----
+      - key: Stripe__SecretKey
+        sync: false
+      - key: Stripe__WebhookSecret
+        sync: false
+      - key: Stripe__ReturnBaseUrl    # the static site's URL
+        sync: false
+
+      # ---- Mail ----
+      - key: Smtp__Host
+        sync: false
+      - key: Smtp__Port
+        sync: false
+      - key: Smtp__Username
+        sync: false
+      - key: Smtp__Password
+        sync: false
+
+  # ---- Web -------------------------------------------------------------------
+  - type: web
+    name: coursebridge-web
+    runtime: static
+    buildCommand: npm ci && npm run build --workspace apps/web
+    staticPublishPath: ./apps/web/dist
+    envVars:
+      - key: VITE_API_URL          # https://coursebridge-api.onrender.com
+        sync: false
+    routes:
+      # A single-page app: every path has to return index.html, or a refresh on
+      # /app/studio is a 404 from the file server rather than a route.
+      - type: rewrite
+        source: /*
+        destination: /index.html

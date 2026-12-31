@@ -18,6 +18,9 @@ public class LiveClassesController(
     LiveClassAccess liveAccess,
     NotificationMailer mailer) : ControllerBase
 {
+    /// <summary>Ceiling on a repeating series, so one form submission cannot fill a year.</summary>
+    private const int MaxOccurrences = 30;
+
     /// <summary>
     /// Every class on the platform that has not finished, whoever is hosting it.
     ///
@@ -172,29 +175,45 @@ public class LiveClassesController(
         if (course is null) return NotFound(new ApiError("course_not_found", "That course does not exist."));
         if (course.CreatorId != userId && User.Role() != UserRole.Admin) return Forbid();
 
-        var liveClass = new LiveClass
+        // A repeating class is stored as one row per occurrence rather than a rule plus
+        // exceptions: each date can then be cancelled, moved or ended on its own, and
+        // every reader - the calendar, the room, attendance - keeps working unchanged.
+        var dates = new[] { request.ScheduledFor }
+            .Concat(request.RepeatDates ?? [])
+            .Distinct()
+            .OrderBy(date => date)
+            .ToArray();
+
+        if (dates.Length > MaxOccurrences)
+            return BadRequest(new ApiError("too_many_dates",
+                $"A repeating class can cover at most {MaxOccurrences} dates."));
+
+        var scheduled = dates.Select(date => new LiveClass
         {
             CourseId = course.Id,
             HostId = userId,
             Title = request.Title.Trim(),
             Description = request.Description,
-            ScheduledFor = request.ScheduledFor,
+            ScheduledFor = date,
             DurationMinutes = request.DurationMinutes
-        };
+        }).ToArray();
 
-        db.LiveClasses.Add(liveClass);
+        db.LiveClasses.AddRange(scheduled);
         await db.SaveChangesAsync(ct);
 
         // Students will not see this unless they happen to open the course, so tell them.
+        // One mail per student for the whole series, not one per date: a ten-week course
+        // announced to thirty people is three hundred emails nobody asked for.
         var studentIds = await db.Enrollments
             .Where(e => e.CourseId == course.Id)
             .Select(e => e.StudentId)
             .ToListAsync(ct);
 
+        var first = scheduled[0];
         foreach (var studentId in studentIds)
-            await mailer.LiveClassScheduledAsync(studentId, course.Title, liveClass.Title, liveClass.ScheduledFor, ct);
+            await mailer.LiveClassScheduledAsync(studentId, course.Title, first.Title, first.ScheduledFor, ct);
 
-        var created = await liveAccess.LoadAsync(liveClass.Id, ct);
+        var created = await liveAccess.LoadAsync(first.Id, ct);
         return Ok(created!.ToDto());
     }
 

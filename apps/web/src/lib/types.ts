@@ -1,7 +1,10 @@
 export type UserRole = 'Student' | 'Creator' | 'Admin'
 export type SubscriptionTier = 'Free' | 'Pro' | 'Ultimate'
 export type SubscriptionStatus = 'Active' | 'Cancelled' | 'Expired'
-export type LessonResourceKind = 'Video' | 'Pdf' | 'Attachment'
+export type LessonResourceKind = 'Video' | 'Pdf' | 'Attachment' | 'Captions'
+
+/** How far automatic captioning has got for a lesson. Only shown to its creator. */
+export type TranscriptionStatus = 'None' | 'Queued' | 'Running' | 'Ready' | 'Failed'
 export type ChatMessageKind = 'Text' | 'VoiceNote' | 'System' | 'Image' | 'File'
 export type LiveClassStatus = 'Scheduled' | 'Live' | 'Ended' | 'Cancelled'
 export type CourseReviewStatus = 'Draft' | 'PendingReview' | 'Approved' | 'ChangesRequested' | 'Rejected'
@@ -76,6 +79,7 @@ export interface UserPreferences {
   emailOnLiveClassScheduled: boolean
   playbackSpeed: number
   autoplayNextLesson: boolean
+  soundOnNewMessage: boolean
 }
 
 export interface PasswordResetStarted {
@@ -131,8 +135,92 @@ export interface LessonProgress {
   updatedAt: string
 }
 
+/**
+ * One prerequisite. `slug` is present only when the entry points at a course that is
+ * still live, so the UI can link it; otherwise the text stands on its own.
+ */
+/** A student's own note against a moment in a lesson. */
+export interface LessonNote {
+  id: string
+  seconds: number
+  body: string
+  createdAt: string
+  updatedAt?: string | null
+}
+
+export type DiscountKind = 'Percentage' | 'FixedAmount'
+
+/** What enrolling would cost, with a code applied if one was accepted. */
+/** Where to send the browser to pay, or confirmation that nothing was owed. */
+export interface CheckoutSession {
+  url?: string | null
+  enrolled: boolean
+  nextLessonId?: string | null
+}
+
+export interface EnrolmentQuote {
+  courseId: string
+  title: string
+  summary?: string | null
+  thumbnailUrl?: string | null
+  category: string
+  lessonCount: number
+  totalDurationSeconds: number
+  creator: CreatorSummary
+  isFree: boolean
+  currency: string
+  /** List price, before any code. */
+  price: number
+  /** What this student would actually pay. */
+  total: number
+  discountAmount: number
+  appliedCode?: string | null
+  discountLabel?: string | null
+  /** Set when a code was sent and refused. */
+  codeError?: string | null
+}
+
+export interface DiscountCode {
+  id: string
+  code: string
+  label: string
+  kind: DiscountKind
+  value: number
+  courseId?: string | null
+  courseTitle?: string | null
+  startsAt?: string | null
+  endsAt?: string | null
+  maxRedemptions: number
+  redemptions: number
+  isActive: boolean
+  isLive: boolean
+}
+
+export interface Prerequisite {
+  text: string
+  courseId?: string | null
+  slug?: string | null
+}
+
+/** A course as a typeahead row: enough to show it and build a link. */
+export interface CourseOption {
+  id: string
+  title: string
+  slug: string
+  category: string
+}
+
+/** A titled run of lessons. Grouping only - `Lesson.position` is still the sequence. */
+export interface CourseSection {
+  id: string
+  title: string
+  position: number
+}
+
 export interface Lesson {
   id: string
+  /** The section this lesson sits under, or null when it is ungrouped. */
+  sectionId?: string | null
   title: string
   description?: string | null
   position: number
@@ -141,6 +229,8 @@ export interface Lesson {
   isPreview: boolean
   resources: LessonResource[]
   progress?: LessonProgress | null
+  transcriptionStatus?: TranscriptionStatus
+  transcriptionError?: string | null
 }
 
 export interface EnrollmentState {
@@ -161,12 +251,14 @@ export interface CourseDetail {
   summary?: string | null
   thumbnailUrl?: string | null
   category: string
-  prerequisites: string[]
+  prerequisites: Prerequisite[]
   isFree: boolean
   price: number
   currency: string
   isPublished: boolean
   creator: CreatorSummary
+  /** Section headings in order. Empty for a course that does not group its lessons. */
+  sections: CourseSection[]
   lessons: Lesson[]
   enrollmentCount: number
   /** A few enrolled students, for the stacked faces on the header. */
@@ -214,7 +306,7 @@ export interface ModerationDetail {
   description: string
   summary?: string | null
   category: string
-  prerequisites: string[]
+  prerequisites: Prerequisite[]
   isFree: boolean
   price: number
   currency: string
@@ -271,10 +363,25 @@ export interface EnrolledCourse {
   nextLessonTitle?: string | null
   /** Last time any lesson in this course was watched. Null if never opened. */
   lastWatchedAt?: string | null
+  /** Runtime of the lessons still unwatched, summed from the lessons themselves. */
+  remainingSeconds: number
 }
 
 export type EnrolmentSort = 'LastWatched' | 'RecentlyEnrolled' | 'Title' | 'Progress'
 export type EnrolmentFilter = 'All' | 'InProgress' | 'Completed'
+
+/** One day of the current week, for the activity strip. */
+export interface LearningDay {
+  /** ISO date (yyyy-mm-dd). */
+  date: string
+  active: boolean
+  isToday: boolean
+}
+
+export interface LearningWeek {
+  days: LearningDay[]
+  activeDays: number
+}
 
 export interface EnrolmentCounts {
   all: number
@@ -619,6 +726,50 @@ export interface CreatorPayout {
   earnings: number
   currency: string
   lastSaleAt?: string | null
+  /** Paid plus in flight - what has already been committed to this creator. */
+  paidOut: number
+  /** Earnings minus paidOut, floored at zero. */
+  outstanding: number
+  inFlight: number
+  lastPaidAt?: string | null
+}
+
+export type PayoutStatus = 'Pending' | 'Paid' | 'Failed'
+
+/** One recorded transfer, from a creator's payment history. */
+export interface PayoutRecord {
+  id: string
+  creatorId: string
+  amount: number
+  currency: string
+  status: PayoutStatus
+  reference?: string | null
+  note?: string | null
+  createdAt: string
+  paidAt?: string | null
+  recordedByName?: string | null
+}
+
+/** One successful Stripe payment, for the admin transaction log. */
+export interface PaymentLogEntry {
+  reference: string
+  paidAt: string
+  amount: number
+  currency: string
+  payerId: string
+  payerName: string
+  payerAvatarUrl?: string | null
+  payerEmail: string
+  courseId: string
+  courseTitle: string
+  discountCodeUsed?: string | null
+  discountAmount: number
+}
+
+/** A payout in the platform-wide history, which spans creators. */
+export interface PayoutHistoryEntry extends PayoutRecord {
+  creatorName: string
+  creatorAvatarUrl?: string | null
 }
 
 export interface PayoutSummary {
@@ -627,6 +778,10 @@ export interface PayoutSummary {
   creatorEarnings: number
   paidEnrolments: number
   currency: string
+  totalPaidOut: number
+  totalOutstanding: number
+  /** Creators with money owed. What the navigation badge counts. */
+  awaitingPayout: number
   creators: CreatorPayout[]
 }
 
@@ -766,8 +921,54 @@ export interface Promo {
   skipAfterSeconds: number
 }
 
+/** One course in the trending row, with the figure it was ranked on. */
+export interface TrendingCourse {
+  course: CourseListItem
+  learners: number
+}
+
+export interface Trending {
+  items: TrendingCourse[]
+  /** False when the week was quiet and this fell back to all-time enrolments. */
+  thisWeek: boolean
+}
+
 export interface CourseRecommendation {
   course: CourseListItem
   /** Why this was suggested, in words, so it reads as help rather than an advert. */
   reason: string
+}
+
+/** What the platform keeps from a paid enrolment, as the course form quotes it. */
+export interface PricingTerms {
+  commissionPercent: number
+  /** Ceiling on the percentage for one enrolment. 0 means none. */
+  commissionCap: number
+  /** Flat amount added per paid enrolment. 0 means none. */
+  orderFee: number
+  currency: string
+}
+
+export type NotificationKind = 'CourseReviewed' | 'CoursePublished' | 'CourseReturned'
+
+/** One bell-menu row. The text was composed when the event happened and is stored as-is. */
+export interface AppNotification {
+  id: string
+  kind: NotificationKind
+  title: string
+  body: string
+  /** The person who caused it, where there is one. Null for a platform event. */
+  actorName?: string | null
+  actorAvatarUrl?: string | null
+  /** Where the row links, when that is a course. */
+  courseId?: string | null
+  courseSlug?: string | null
+  createdAt: string
+  isRead: boolean
+}
+
+export interface NotificationList {
+  items: AppNotification[]
+  unread: number
+  total: number
 }

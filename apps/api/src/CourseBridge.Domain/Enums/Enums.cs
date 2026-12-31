@@ -57,6 +57,18 @@ public enum Permission
     ViewPlatformAnalytics = 43
 }
 
+/// <summary>
+/// Where a payout has got to. Pending means the transfer has been initiated and the money
+/// is in flight; it still counts against the balance, because paying it twice would be the
+/// expensive mistake. Failed releases the amount back into what the creator is owed.
+/// </summary>
+public enum PayoutStatus
+{
+    Pending = 1,
+    Paid = 2,
+    Failed = 3
+}
+
 public enum OtpPurpose
 {
     Registration = 1,
@@ -76,7 +88,9 @@ public enum LessonResourceKind
 {
     Video = 1,
     Pdf = 2,
-    Attachment = 3
+    Attachment = 3,
+    /// <summary>A WebVTT track. Drives both the subtitle overlay and the transcript panel.</summary>
+    Captions = 4
 }
 
 public enum ChatMessageKind
@@ -113,6 +127,27 @@ public enum ConfigArea
     Setting = 2,
     PlanPrice = 3,
     Category = 4
+}
+
+/// <summary>How a discount reduces a price.</summary>
+public enum DiscountKind
+{
+    /// <summary>A share of the price, 1-100.</summary>
+    Percentage = 1,
+    /// <summary>A flat sum off, in the course's own currency.</summary>
+    FixedAmount = 2
+}
+
+/// <summary>How far a lesson's automatic captions have got.</summary>
+public enum TranscriptionStatus
+{
+    /// <summary>Never asked for - no video, the feature is off, or a track already exists.</summary>
+    None = 1,
+    Queued = 2,
+    Running = 3,
+    Ready = 4,
+    /// <summary>Gave up. The reason is on the lesson, for the creator to read.</summary>
+    Failed = 5
 }
 
 /// <summary>Where a course sits in the publishing review workflow.</summary>
@@ -241,4 +276,21 @@ public enum ReportStatus
     Dismissed = 2,
     /// <summary>Looked at and something was done - the note says what.</summary>
     ActionTaken = 3,
+}
+
+/// <summary>
+/// What a notification is about. Stored as the number, so the wording of any one kind
+/// can change without rewriting history.
+/// </summary>
+public enum NotificationKind
+{
+    /// <summary>A student rated one of your courses.</summary>
+    CourseReviewed = 1,
+    /// <summary>An administrator approved a course and it is now in the catalogue.</summary>
+    CoursePublished = 2,
+    /// <summary>
+    /// An administrator sent a course back - either for changes or refused outright. One
+    /// kind for both: the creator's next move is the same, and the title says which.
+    /// </summary>
+    CourseReturned = 3
 }

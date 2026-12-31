@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { CornerDownRight, MessageSquareOff, Search, Trash2 } from 'lucide-react'
+import { CornerDownRight, MessageSquareOff, Search } from 'lucide-react'
 import { Avatar } from '../../components/ui/Avatar'
 import { Button } from '../../components/ui/Button'
 import { StarRating } from '../../components/ui/StarRating'
@@ -186,7 +186,6 @@ export function ReviewsPanel() {
                     size="sm"
                     loading={busyId === review.id}
                     onClick={() => remove(review)}
-                    icon={<Trash2 className="h-3.5 w-3.5" />}
                   >
                     Remove
                   </Button>

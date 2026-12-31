@@ -24,6 +24,7 @@ export interface TrendSeries {
 export function TrendChart({
   labels,
   series,
+  titles,
   height = 220,
   formatValue = (n) => n.toLocaleString(),
   formatTick,
@@ -33,6 +34,8 @@ export function TrendChart({
 }: {
   labels: string[]
   series: TrendSeries[]
+  /** Longer per-bucket text for the tooltip, when the axis label is abbreviated. */
+  titles?: string[]
   height?: number
   /** Tooltip rendering of a value. */
   formatValue?: (value: number) => string
@@ -58,7 +61,18 @@ export function TrendChart({
 
   if (labels.length === 0 || series.length === 0) {
     return (
-      <p className={cn('py-12 text-center text-[13.5px] text-ink-faint', className)}>{emptyMessage}</p>
+      // Held to the plot's own height rather than sized to the sentence: a card that
+      // shrinks to a single line when a week is quiet makes everything below it jump up
+      // the page, and the dropdown that would let you pick a busier range moves with it.
+      <p
+        style={{ minHeight: height }}
+        className={cn(
+          'flex items-center justify-center px-4 text-center text-[13.5px] text-ink-faint',
+          className,
+        )}
+      >
+        {emptyMessage}
+      </p>
     )
   }
 
@@ -215,7 +229,9 @@ export function TrendChart({
                 left: `${Math.min(84, Math.max(16, x(hovered)))}%`,
               }}
             >
-              <span className="mb-0.5 block text-[11px] text-ink-faint">{labels[hovered]}</span>
+              <span className="mb-0.5 block text-[11px] text-ink-faint">
+                {titles?.[hovered] ?? labels[hovered]}
+              </span>
               {series.map((s) => (
                 <span key={s.key} className="flex items-center gap-1.5">
                   <span
@@ -271,7 +287,7 @@ export function TrendChart({
           <tbody>
             {labels.map((label, i) => (
               <tr key={label + i}>
-                <th scope="row">{label}</th>
+                <th scope="row">{titles?.[i] ?? label}</th>
                 {series.map((s) => <td key={s.key}>{formatValue(s.values[i] ?? 0)}</td>)}
               </tr>
             ))}

@@ -219,7 +219,7 @@ function LearningSummary({ stats }: { stats: LearningStats | null }) {
   if (!stats || (stats.secondsAllTime === 0 && stats.lessonsCompleted === 0)) return null
 
   return (
-    <div className="mb-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+    <div className="mb-3 grid gap-1.5 sm:grid-cols-2 lg:grid-cols-4">
       <Stat
         icon={<Clock className="h-4 w-4" />}
         label="Watched this month"

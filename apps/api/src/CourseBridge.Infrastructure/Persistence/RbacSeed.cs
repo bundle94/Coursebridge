@@ -29,13 +29,14 @@ public static class RbacSeed
         (UserRole.Creator, Permission.CreateCourse,              SubscriptionTier.Free),
         (UserRole.Creator, Permission.ManageOwnCourses,          SubscriptionTier.Free),
         (UserRole.Creator, Permission.ViewOwnAnalytics,          SubscriptionTier.Free),
-        // Creators learn too: they may review other people's courses they enrol in.
-        // Reviewing their own is blocked in the controller, not by the permission.
-        (UserRole.Creator, Permission.ReviewEnrolledCourse,      SubscriptionTier.Free),
+        // A creator account teaches; it does not enrol. Enrolling, tracking progress and
+        // reviewing were all granted here once and have been taken back together - each
+        // of the three is meaningless without the other two, and a creator who wants to
+        // learn on the platform uses a student account.
+        //
+        // RespondToReviews is not one of them: that is answering reviews of your own
+        // course, which is teaching, not learning.
         (UserRole.Creator, Permission.RespondToReviews,          SubscriptionTier.Free),
-        (UserRole.Creator, Permission.EnrollInFreeCourse,        SubscriptionTier.Free),
-        (UserRole.Creator, Permission.EnrollInPaidCourse,        SubscriptionTier.Free),
-        (UserRole.Creator, Permission.TrackOwnProgress,          SubscriptionTier.Free),
         (UserRole.Creator, Permission.HostLiveClass,             SubscriptionTier.Pro),
         (UserRole.Creator, Permission.ChatWithEnrolledStudents,  SubscriptionTier.Pro),
         (UserRole.Creator, Permission.VideoCallStudents,         SubscriptionTier.Ultimate),

@@ -1,15 +1,18 @@
 import { http } from './client'
 import type {
   AdminPlan, AdminUser, AuthResponse, ChatMessage, ChatThread, CourseDetail, CourseListItem,
-  CourseReview, DeactivationImpact, DirectoryEntry, EnrollmentState,
+  CheckoutSession, CourseOption, CourseReview, CourseSection, DiscountCode, EnrolmentQuote,
+  LessonNote, DeactivationImpact, DirectoryEntry, EnrollmentState,
   LiveClass, PagedResult, Participant, Plan, PlatformStats, ReviewList, SignupRange,
   Category, ConfigArea, ConfigChange, CourseReviewStatus, ModerationDetail, ModerationQueueItem,
   PermissionRow, PermissionCatalogueEntry, PlatformSetting,
   SignupSeries, SubscriptionTier, UserProfile, UserRole,
   EmailChangeStarted, PasswordResetStarted, UserPreferences,
   ProfileDetails, ProfileDetailsForm,
-  EnrolmentFilter, EnrolmentSort, LearningStats, MyLearning, CourseRecommendation,
-  AdminReview, AdminUserDetail, PayoutSummary,
+  EnrolmentFilter, EnrolmentSort, LearningStats, LearningWeek, MyLearning, CourseRecommendation,
+  AdminReview, AdminUserDetail, PaymentLogEntry, Trending,
+  NotificationList,
+  PayoutHistoryEntry, PayoutRecord, PayoutStatus, PayoutSummary, PricingTerms,
   Report, ReportReason, ReportStatus, ReportTarget,
   WatchRange, WatchSeries, MessageSearchHit, BlockedUser, AdBreak, Advert, PromotedCourse,
 } from '../lib/types'
@@ -108,10 +111,23 @@ export const accountApi = {
 
 export interface CourseQuery {
   q?: string
-  category?: string
+  /** One or many - repeated as ?category=A&category=B. */
+  category?: string | string[]
   free?: boolean
+  /** Runtime buckets: lt10, 10to30, 30to60, 1to2, 2to3, gt3. */
+  duration?: string[]
+  /** 'popular' (the default) orders by enrolments; 'new' by publication date. */
+  sort?: 'popular' | 'new'
+  /** Drops anything the caller is already enrolled in. For rows that suggest. */
+  excludeEnrolled?: boolean
   page?: number
   pageSize?: number
+}
+
+/** A catalogue category and how many published courses it holds. */
+export interface CategoryCount {
+  name: string
+  count: number
 }
 
 export interface UpsertCourseBody {
@@ -120,7 +136,7 @@ export interface UpsertCourseBody {
   summary?: string
   category: string
   thumbnailUrl?: string | null
-  prerequisites: string[]
+  prerequisites: { text: string; courseId?: string | null }[]
   isFree: boolean
   price: number
   currency: string
@@ -128,6 +144,8 @@ export interface UpsertCourseBody {
 }
 
 export interface UpsertLessonBody {
+  /** Null files the lesson outside every section. */
+  sectionId?: string | null
   title: string
   description?: string
   position: number
@@ -143,9 +161,29 @@ export const coursesApi = {
 
   categories: () => http.get<string[]>('/api/courses/categories').then((r) => r.data),
 
+  /** Most-watched this week, falling back to all-time when the week is quiet. */
+  trending: (take = 10) =>
+    http.get<Trending>('/api/courses/trending', { params: { take } }).then((r) => r.data),
+
+  /** Categories the reader holds an enrolment in and has not exhausted, for the topic tabs. */
+  enrolledCategories: () =>
+    http.get<string[]>('/api/courses/categories/enrolled').then((r) => r.data),
+
+  /** Categories with course counts, for the catalogue tiles. */
+  categorySummary: () =>
+    http.get<CategoryCount[]>('/api/courses/categories/summary').then((r) => r.data),
+
+  /** Live courses matching a term, for the prerequisite typeahead. */
+  search: (q: string, exclude?: string) =>
+    http.get<CourseOption[]>('/api/courses/search', { params: { q, exclude } }).then((r) => r.data),
+
   /** Every category a creator may file under, admin-defined. */
   availableCategories: () =>
     http.get<string[]>('/api/courses/categories/available').then((r) => r.data),
+
+  /** The commission a creator is charged, for the pricing note on the course form. */
+  pricingTerms: () =>
+    http.get<PricingTerms>('/api/courses/pricing-terms').then((r) => r.data),
 
   mine: () => http.get<CourseListItem[]>('/api/courses/mine').then((r) => r.data),
 
@@ -164,8 +202,38 @@ export const coursesApi = {
   updateLesson: (courseId: string, lessonId: string, body: UpsertLessonBody) =>
     http.put(`/api/courses/${courseId}/lessons/${lessonId}`, body).then((r) => r.data),
 
+  /** A student's own timestamped notes for one lesson. */
+  notes: (lessonId: string) =>
+    http.get<LessonNote[]>(`/api/lessons/${lessonId}/notes`).then((r) => r.data),
+
+  addNote: (lessonId: string, seconds: number, body: string) =>
+    http.post<LessonNote>(`/api/lessons/${lessonId}/notes`, { seconds, body }).then((r) => r.data),
+
+  updateNote: (lessonId: string, noteId: string, seconds: number, body: string) =>
+    http.put<LessonNote>(`/api/lessons/${lessonId}/notes/${noteId}`, { seconds, body }).then((r) => r.data),
+
+  removeNote: (lessonId: string, noteId: string) =>
+    http.delete(`/api/lessons/${lessonId}/notes/${noteId}`),
+
+  /** Put a lesson back in the automatic-captions queue after a failure. */
+  transcribe: (courseId: string, lessonId: string) =>
+    http.post(`/api/courses/${courseId}/lessons/${lessonId}/transcribe`),
+
   removeLesson: (courseId: string, lessonId: string) =>
     http.delete(`/api/courses/${courseId}/lessons/${lessonId}`),
+
+  addSection: (courseId: string, title: string) =>
+    http.post<CourseSection>(`/api/courses/${courseId}/sections`, { title }).then((r) => r.data),
+
+  renameSection: (courseId: string, sectionId: string, title: string) =>
+    http.put<CourseSection>(`/api/courses/${courseId}/sections/${sectionId}`, { title }).then((r) => r.data),
+
+  /** Removes the heading only; its lessons become ungrouped. */
+  removeSection: (courseId: string, sectionId: string) =>
+    http.delete(`/api/courses/${courseId}/sections/${sectionId}`),
+
+  reorderSections: (courseId: string, order: string[]) =>
+    http.put(`/api/courses/${courseId}/sections/order`, order),
 
   /** A few courses worth suggesting, given who is asking and what they are looking at. */
   recommendations: (idOrSlug: string, take = 3) =>
@@ -219,6 +287,9 @@ export const moderationApi = {
 }
 
 export const enrollmentsApi = {
+  /** Monday-to-Sunday activity for the week in progress. */
+  week: () => http.get<LearningWeek>('/api/enrollments/week').then((r) => r.data),
+
   mine: (params: {
     filter?: EnrolmentFilter; sort?: EnrolmentSort; page?: number; pageSize?: number
   } = {}) => http.get<MyLearning>('/api/enrollments', { params }).then((r) => r.data),
@@ -231,8 +302,14 @@ export const enrollmentsApi = {
     http.get<WatchSeries>('/api/enrollments/watch-series', { params: { range } })
       .then((r) => r.data),
 
-  enroll: (courseId: string) =>
-    http.post<EnrollmentState>(`/api/enrollments/${courseId}`).then((r) => r.data),
+  /** What enrolling would cost. A preview - it redeems nothing. */
+  quote: (courseId: string, code?: string) =>
+    http.get<EnrolmentQuote>(`/api/enrollments/${courseId}/quote`, { params: { code } })
+      .then((r) => r.data),
+
+  enroll: (courseId: string, discountCode?: string) =>
+    http.post<EnrollmentState>(`/api/enrollments/${courseId}`, { discountCode: discountCode ?? null })
+      .then((r) => r.data),
 
   recordProgress: (courseId: string, lessonId: string, secondsWatched: number, completed = false) =>
     http.post<EnrollmentState>(`/api/enrollments/${courseId}/progress`, { lessonId, secondsWatched, completed })
@@ -243,6 +320,7 @@ export const enrollmentsApi = {
       studentId: string; name: string; avatarUrl?: string | null; enrolledAt: string
       completedAt?: string | null; lessonsCompleted: number; lessonTotal: number; percentComplete: number
     }[]>(`/api/enrollments/course/${courseId}/students`).then((r) => r.data),
+
 }
 
 export type ReviewSort = 'recent' | 'highest' | 'lowest'
@@ -324,7 +402,15 @@ export const liveApi = {
 
   lobby: (id: string) => http.get<Participant[]>(`/api/live-classes/${id}/lobby`).then((r) => r.data),
 
-  schedule: (body: { courseId: string; title: string; description?: string; scheduledFor: string; durationMinutes: number }) =>
+  schedule: (body: {
+    courseId: string
+    title: string
+    description?: string
+    scheduledFor: string
+    /** Further occurrences of a repeating class; the server creates one class per date. */
+    repeatDates?: string[]
+    durationMinutes: number
+  }) =>
     http.post<LiveClass>('/api/live-classes', body).then((r) => r.data),
 
   start: (id: string) => http.post(`/api/live-classes/${id}/start`),
@@ -356,9 +442,32 @@ const upload = (path: string, file: Blob, fileName?: string) => {
     .then((r) => r.data)
 }
 
+export const paymentsApi = {
+  /**
+   * Starts a checkout. Returns a Stripe URL to send the browser to, or `enrolled` when
+   * there was nothing to pay.
+   */
+  checkout: (courseId: string, discountCode?: string) =>
+    http.post<CheckoutSession>(`/api/payments/checkout/${courseId}`,
+      { discountCode: discountCode ?? null }).then((r) => r.data),
+}
+
+export const discountCodesApi = {
+  list: () => http.get<DiscountCode[]>('/api/admin/discount-codes').then((r) => r.data),
+
+  create: (body: Omit<DiscountCode, 'id' | 'redemptions' | 'isLive' | 'courseTitle'>) =>
+    http.post<DiscountCode>('/api/admin/discount-codes', body).then((r) => r.data),
+
+  update: (id: string, body: Omit<DiscountCode, 'id' | 'redemptions' | 'isLive' | 'courseTitle'>) =>
+    http.put<DiscountCode>(`/api/admin/discount-codes/${id}`, body).then((r) => r.data),
+
+  remove: (id: string) => http.delete(`/api/admin/discount-codes/${id}`),
+}
+
 export const uploadsApi = {
   video: (file: File) => upload('/api/uploads/video', file),
   pdf: (file: File) => upload('/api/uploads/pdf', file),
+  captions: (file: File) => upload('/api/uploads/captions', file),
   image: (file: File) => upload('/api/uploads/image', file),
   voiceNote: (blob: Blob) => upload('/api/uploads/voice-note', blob, 'voice-note.webm'),
 
@@ -443,6 +552,22 @@ export const adminApi = {
 
   /** What the platform owes each creator, from the per-sale snapshots. */
   payouts: () => http.get<PayoutSummary>('/api/admin/payouts').then((r) => r.data),
+  payoutCount: () => http.get<number>('/api/admin/payouts/count').then((r) => r.data),
+  payments: (params: { q?: string; page?: number; pageSize?: number } = {}) =>
+    http.get<PagedResult<PaymentLogEntry>>('/api/admin/payments', { params }).then((r) => r.data),
+
+  payoutLedger: (params: { status?: PayoutStatus; page?: number; pageSize?: number } = {}) =>
+    http.get<PagedResult<PayoutHistoryEntry>>('/api/admin/payouts/history', { params })
+      .then((r) => r.data),
+
+  payoutHistory: (creatorId: string) =>
+    http.get<PayoutRecord[]>(`/api/admin/payouts/${creatorId}/history`).then((r) => r.data),
+  recordPayout: (
+    creatorId: string,
+    body: { amount: number; reference?: string; note?: string; alreadyPaid: boolean },
+  ) => http.post<PayoutRecord>(`/api/admin/payouts/${creatorId}`, body).then((r) => r.data),
+  updatePayout: (id: string, body: { status: PayoutStatus; reference?: string; note?: string }) =>
+    http.patch(`/api/admin/payouts/record/${id}`, body).then(() => undefined),
 
   reports: (params: { status?: ReportStatus; page?: number; pageSize?: number } = {}) =>
     http.get<PagedResult<Report>>('/api/admin/reports', { params }).then((r) => r.data),
@@ -463,4 +588,13 @@ export const adminApi = {
 
   setPlanPrice: (tier: SubscriptionTier, monthlyPrice: number) =>
     http.put(`/api/admin/plans/${tier}`, { monthlyPrice }),
+}
+
+export const notificationsApi = {
+  list: (take = 10, skip = 0) =>
+    http.get<NotificationList>('/api/notifications', { params: { take, skip } }).then((r) => r.data),
+
+  readAll: () => http.post('/api/notifications/read-all'),
+
+  read: (id: string) => http.post(`/api/notifications/${id}/read`),
 }

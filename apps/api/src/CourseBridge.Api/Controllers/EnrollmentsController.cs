@@ -8,13 +8,20 @@ using CourseBridge.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 namespace CourseBridge.Api.Controllers;
 
 [ApiController]
 [Route("api/enrollments")]
 [Authorize]
-public class EnrollmentsController(CourseBridgeDbContext db, PlatformSettings settings) : ControllerBase
+public class EnrollmentsController(
+    CourseBridgeDbContext db,
+    PlatformSettings settings,
+    Discounts discounts,
+    Enrolments enrolments,
+    Microsoft.Extensions.Options.IOptions<StripeOptions> stripe,
+    IFileStorage storage) : ControllerBase
 {
     /// <summary>Everything the signed-in student is enrolled in, with progress.</summary>
     /// <summary>
@@ -65,7 +72,8 @@ public class EnrollmentsController(CourseBridgeDbContext db, PlatformSettings se
                 e.Course.ToListItem(previews.GetValueOrDefault(e.CourseId)),
                 e.ToState(lessons.Count, next?.Id),
                 next?.Title,
-                lastWatched);
+                lastWatched,
+                lessons.Where(l => !done.Contains(l.Id)).Sum(l => l.DurationSeconds));
         }).ToList();
 
         var counts = new EnrolmentCountsDto(
@@ -97,6 +105,40 @@ public class EnrollmentsController(CourseBridgeDbContext db, PlatformSettings se
         var items = ordered.Skip((page - 1) * pageSize).Take(pageSize).ToArray();
 
         return Ok(new MyLearningResponse(items, ordered.Count, page, pageSize, counts));
+    }
+
+    /// <summary>
+    /// The week in progress, one entry per day, for the activity strip.
+    ///
+    /// Monday-first to match how the strip reads, and bounded to this week rather than a
+    /// trailing seven days: "this week" means the calendar week, and a rolling window
+    /// would move the day columns under the reader every midnight.
+    /// </summary>
+    [HttpGet("week")]
+    public async Task<ActionResult<LearningWeekDto>> Week(CancellationToken ct)
+    {
+        var userId = User.UserId();
+
+        // UTC throughout, matching how DailyWatch rows are stamped. Someone watching late
+        // in a far-eastern timezone can see it land on the following column; fixing that
+        // means storing the viewer's offset, which is a bigger change than this strip.
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var sinceMonday = ((int)today.DayOfWeek + 6) % 7;
+        var monday = today.AddDays(-sinceMonday);
+        var sunday = monday.AddDays(6);
+
+        var active = await db.DailyWatch
+            .Where(d => d.UserId == userId && d.Day >= monday && d.Day <= sunday && d.Seconds > 0)
+            .Select(d => d.Day)
+            .Distinct()
+            .ToListAsync(ct);
+
+        var days = Enumerable.Range(0, 7)
+            .Select(offset => monday.AddDays(offset))
+            .Select(day => new LearningDayDto(day, active.Contains(day), day == today))
+            .ToArray();
+
+        return Ok(new LearningWeekDto(days, days.Count(d => d.Active)));
     }
 
     /// <summary>
@@ -140,9 +182,40 @@ public class EnrollmentsController(CourseBridgeDbContext db, PlatformSettings se
             since));
     }
 
+    /// <summary>
+    /// What enrolling in this course would cost, with a code applied if one is given.
+    ///
+    /// A preview only - it writes nothing and redeems nothing, so a student can try codes
+    /// without consuming them. The price it returns is produced by the same evaluator the
+    /// enrolment uses, which is what stops the quote and the charge drifting apart.
+    /// </summary>
+    [HttpGet("{courseId:guid}/quote")]
+    public async Task<ActionResult<EnrolmentQuoteDto>> Quote(
+        Guid courseId, [FromQuery] string? code, CancellationToken ct)
+    {
+        var course = await db.Courses
+            .Include(c => c.Creator).Include(c => c.Lessons)
+            .FirstOrDefaultAsync(c => c.Id == courseId, ct);
+
+        if (course is null || !course.IsPublished)
+            return NotFound(new ApiError("course_not_found", "That course is not available."));
+
+        var outcome = await discounts.EvaluateAsync(code, course, ct);
+        var price = course.IsFree ? 0m : course.Price;
+        var off = outcome.AmountOff;
+
+        return Ok(new EnrolmentQuoteDto(
+            course.Id, course.Title, course.Summary, storage.ResolveUrl(course.ThumbnailUrl),
+            course.Category, course.Lessons.Count, course.Lessons.Sum(l => l.DurationSeconds),
+            course.Creator.ToCreatorSummary(),
+            course.IsFree, course.Currency,
+            price, price - off, off,
+            outcome.Code?.Code, outcome.Code?.Label, outcome.Error));
+    }
+
     [HttpPost("{courseId:guid}")]
     [RequiresPermission(Permission.EnrollInFreeCourse)]
-    public async Task<IActionResult> Enroll(Guid courseId, CancellationToken ct)
+    public async Task<IActionResult> Enroll(Guid courseId, EnrolRequest? request, CancellationToken ct)
     {
         var userId = User.UserId();
         var course = await db.Courses.Include(c => c.Lessons).FirstOrDefaultAsync(c => c.Id == courseId, ct);
@@ -178,27 +251,34 @@ public class EnrollmentsController(CourseBridgeDbContext db, PlatformSettings se
             }
         }
 
-        // A real deployment settles payment here before the row is written.
-        var amount = course.IsFree ? 0 : course.Price;
-        var commission = await settings.GetAsync(SettingKeys.PlatformCommissionPercent, ct);
-        var fee = Math.Round(amount * commission / 100m, 2);
+        // Re-evaluated inside the service rather than trusted from the client: the quote
+        // the modal showed is a display, and the only price that may be charged is one
+        // this server works out for itself at the moment of enrolling.
+        var outcome = await discounts.EvaluateAsync(request?.DiscountCode, course, ct);
+        if (outcome.Error is not null && !string.IsNullOrWhiteSpace(request?.DiscountCode))
+            return BadRequest(new ApiError("discount_invalid", outcome.Error));
 
-        var enrollment = new Enrollment
-        {
-            StudentId = userId,
-            CourseId = courseId,
-            AmountPaid = amount,
-            // Snapshotted: a later rate change must not rewrite what the creator earned.
-            PlatformFee = fee,
-            CreatorEarnings = amount - fee
-        };
+        // Taking money is Stripe's job; this path is for free courses, fully-discounted
+        // ones, and deployments with no payment provider configured.
+        if (stripe.Value.Configured && !course.IsFree && course.Price - outcome.AmountOff > 0)
+            return BadRequest(new ApiError("payment_required",
+                "This course has to be paid for. Start a checkout session instead."));
 
-        db.Enrollments.Add(enrollment);
-        await db.SaveChangesAsync(ct);
+        var created = await enrolments.EnrolAsync(userId, course, request?.DiscountCode, null, ct);
+        var enrollment = created.Enrollment;
 
         var first = course.Lessons.OrderBy(l => l.Position).FirstOrDefault();
         return Ok(enrollment.ToState(course.Lessons.Count, first?.Id));
     }
+
+    /// <summary>
+    /// True when a save failed because another request inserted the same lesson's progress
+    /// row first. Matched on the unique index rather than the bare SQLSTATE, so an
+    /// unrelated duplicate elsewhere is not quietly treated as this case.
+    /// </summary>
+    private static bool IsDuplicateProgressRow(DbUpdateException ex) =>
+        ex.InnerException is PostgresException { SqlState: "23505" } pg
+        && pg.ConstraintName == "IX_lesson_progress_EnrollmentId_LessonId";
 
     /// <summary>
     /// Records playback position for a lesson. Called periodically by the player, and once
@@ -258,7 +338,51 @@ public class EnrollmentsController(CourseBridgeDbContext db, PlatformSettings se
         if (lessons.Count > 0 && completedIds.Count >= lessons.Count && enrollment.CompletedAt is null)
             enrollment.CompletedAt = DateTimeOffset.UtcNow;
 
-        await db.SaveChangesAsync(ct);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException ex) when (IsDuplicateProgressRow(ex))
+        {
+            // Two pings for the same lesson can arrive together - the player's periodic
+            // save and the one it sends on 'ended' - and with no row yet, both decide to
+            // insert one. The loser used to 500, and because the client treats progress
+            // as best-effort it was swallowed: the lesson silently never completed.
+            //
+            // Whoever won has written the row, so re-read it and fold this update into it
+            // rather than discarding what the caller just reported.
+            // Both: detaching alone leaves it on the tracked enrollment's collection, and
+            // EF puts it straight back on the next save - the retry then fails exactly as
+            // the first attempt did.
+            enrollment.Progress.Remove(progress);
+            db.Entry(progress).State = EntityState.Detached;
+
+            var winner = await db.LessonProgress
+                .FirstOrDefaultAsync(p => p.EnrollmentId == enrollment.Id && p.LessonId == lesson.Id, ct);
+
+            if (winner is null) throw;
+
+            winner.SecondsWatched = Math.Max(winner.SecondsWatched, request.SecondsWatched);
+            winner.UpdatedAt = DateTimeOffset.UtcNow;
+
+            if ((request.Completed || watchedEnough) && !winner.Completed)
+            {
+                winner.Completed = true;
+                winner.CompletedAt = DateTimeOffset.UtcNow;
+            }
+
+            await db.SaveChangesAsync(ct);
+
+            // Recomputed from what is actually stored, since the row just changed hands.
+            await db.Entry(enrollment).Collection(e => e.Progress).LoadAsync(ct);
+            completedIds = enrollment.Progress.Where(p => p.Completed).Select(p => p.LessonId).ToHashSet();
+
+            if (lessons.Count > 0 && completedIds.Count >= lessons.Count && enrollment.CompletedAt is null)
+            {
+                enrollment.CompletedAt = DateTimeOffset.UtcNow;
+                await db.SaveChangesAsync(ct);
+            }
+        }
 
         var nextLessonId = lessons.FirstOrDefault(id => !completedIds.Contains(id));
         return Ok(enrollment.ToState(lessons.Count, nextLessonId == Guid.Empty ? null : nextLessonId));
@@ -393,5 +517,50 @@ public class EnrollmentsController(CourseBridgeDbContext db, PlatformSettings se
             LessonTotal = lessonTotal,
             PercentComplete = lessonTotal == 0 ? 0 : (int)Math.Round(e.Progress.Count(p => p.Completed) * 100.0 / lessonTotal)
         }).OrderByDescending(x => x.PercentComplete));
+    }
+
+    /// <summary>
+    /// How far down the curriculum students actually get, lesson by lesson.
+    ///
+    /// The shape that matters is the slope: an even decline is ordinary attrition, a cliff
+    /// at one lesson is a problem with that lesson. Both counts are of enrolled students
+    /// rather than of whoever reached the previous lesson, so the two series share a
+    /// denominator and a reader can compare any bar with any other.
+    /// </summary>
+    [HttpGet("course/{courseId:guid}/lesson-reach")]
+    [RequiresPermission(Permission.ViewOwnAnalytics)]
+    public async Task<ActionResult<CourseReachDto>> LessonReach(Guid courseId, CancellationToken ct)
+    {
+        var course = await db.Courses.FirstOrDefaultAsync(c => c.Id == courseId, ct);
+        if (course is null) return NotFound(new ApiError("course_not_found", "That course does not exist."));
+        if (course.CreatorId != User.UserId() && User.Role() != UserRole.Admin) return Forbid();
+
+        var enrolled = await db.Enrollments.CountAsync(e => e.CourseId == courseId, ct);
+
+        var lessons = await db.Lessons.AsNoTracking()
+            .Where(l => l.CourseId == courseId)
+            .OrderBy(l => l.Position)
+            .Select(l => new { l.Id, l.Title, l.Position, l.SectionId, SectionTitle = l.Section!.Title })
+            .ToListAsync(ct);
+
+        // One grouped pass rather than two counts per lesson: a fifty-lesson course would
+        // otherwise be a hundred round trips.
+        var tallies = await db.LessonProgress.AsNoTracking()
+            .Where(p => p.Enrollment.CourseId == courseId)
+            .GroupBy(p => p.LessonId)
+            .Select(g => new
+            {
+                LessonId = g.Key,
+                Started = g.Count(p => p.SecondsWatched > 0 || p.Completed),
+                Completed = g.Count(p => p.Completed),
+            })
+            .ToDictionaryAsync(x => x.LessonId, ct);
+
+        return Ok(new CourseReachDto(enrolled, lessons.Select(l =>
+        {
+            tallies.TryGetValue(l.Id, out var t);
+            return new LessonReachDto(l.Id, l.Title, l.Position, l.SectionId, l.SectionTitle,
+                t?.Started ?? 0, t?.Completed ?? 0);
+        }).ToArray()));
     }
 }

@@ -181,25 +181,31 @@ public class LiveClassHub(
             await UpsertParticipantAsync(classId, member.UserId, present: false);
     }
 
-    private async Task UpsertParticipantAsync(Guid classId, Guid userId, bool present)
+    /// <summary>
+    /// Records attendance, as one atomic statement.
+    ///
+    /// Read-then-insert loses a race that happens in normal use - two tabs, or a reconnect
+    /// landing before the old socket is swept - and the unique index on
+    /// (LiveClassId, UserId) rejected the loser. Catching the 23505 worked, but every
+    /// clash still cost a failed round trip and an EF error in the log for something
+    /// entirely expected. ON CONFLICT settles it in the database instead, so there is no
+    /// losing insert to recover from and nothing to report.
+    /// </summary>
+    private Task UpsertParticipantAsync(Guid classId, Guid userId, bool present)
     {
-        var row = await db.LiveClassParticipants
-            .FirstOrDefaultAsync(p => p.LiveClassId == classId && p.UserId == userId);
+        var now = DateTimeOffset.UtcNow;
 
-        if (row is null)
-        {
-            db.LiveClassParticipants.Add(new LiveClassParticipant
-            {
-                LiveClassId = classId, UserId = userId, IsPresent = present
-            });
-        }
-        else
-        {
-            row.IsPresent = present;
-            if (present) row.JoinedAt = DateTimeOffset.UtcNow;
-            else row.LeftAt = DateTimeOffset.UtcNow;
-        }
-
-        await db.SaveChangesAsync();
+        return db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO live_class_participants ("Id", "LiveClassId", "UserId", "JoinedAt", "LeftAt", "IsPresent")
+            VALUES ({Guid.NewGuid()}, {classId}, {userId}, {now}, NULL, {present})
+            ON CONFLICT ("LiveClassId", "UserId") DO UPDATE SET
+                "IsPresent" = EXCLUDED."IsPresent",
+                "JoinedAt"  = CASE WHEN EXCLUDED."IsPresent"
+                                   THEN EXCLUDED."JoinedAt"
+                                   ELSE live_class_participants."JoinedAt" END,
+                "LeftAt"    = CASE WHEN EXCLUDED."IsPresent"
+                                   THEN live_class_participants."LeftAt"
+                                   ELSE EXCLUDED."JoinedAt" END
+            """);
     }
 }

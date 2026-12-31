@@ -4,7 +4,7 @@ import { Mic, MicOff, PhoneOff, Video as VideoIcon, VideoOff } from 'lucide-reac
 import { Avatar } from '../../components/ui/Avatar'
 import { useHubEvent } from '../../hooks/useHubConnection'
 import {
-  createPeerConnection, decodeSignal, encodeSignal, getLocalMedia, stopStream,
+  createPeerConnection, decodeSignal, encodeSignal, getLocalMedia, getRtcConfig, stopStream,
 } from '../../lib/webrtc'
 import { clock } from '../../lib/format'
 import { cn } from '../../lib/cn'
@@ -12,9 +12,15 @@ import { cn } from '../../lib/cn'
 export type CallRole = 'caller' | 'callee'
 
 /**
- * One-to-one WebRTC call over the chat hub. The caller creates the offer as soon as
- * local media is up; the callee answers on receipt. ICE candidates are relayed both
- * ways through SendSignal.
+ * One-to-one WebRTC call over the chat hub.
+ *
+ * The offer is not created when the caller presses the button - it waits for the callee
+ * to say it is listening. The two overlays do not mount together: the caller's appears
+ * immediately, the callee's only once they accept, and anything signalled in between
+ * reaches a client with no handler and is silently dropped.
+ *
+ * ICE candidates are relayed both ways through SendSignal, and buffered on either side
+ * until there is a remote description to attach them to.
  */
 export function CallOverlay({
   connection,
@@ -22,6 +28,7 @@ export function CallOverlay({
   peerName,
   peerAvatarUrl,
   role,
+  ringSeconds,
   onClose,
 }: {
   connection: HubConnection
@@ -29,6 +36,8 @@ export function CallOverlay({
   peerName: string
   peerAvatarUrl?: string | null
   role: CallRole
+  /** How long to ring before giving up. Set by the platform, same for both ends. */
+  ringSeconds: number
   onClose: () => void
 }) {
   const localVideoRef = useRef<HTMLVideoElement>(null)
@@ -36,13 +45,41 @@ export function CallOverlay({
   const pcRef = useRef<RTCPeerConnection | null>(null)
   const localStreamRef = useRef<MediaStream | null>(null)
   const pendingIce = useRef<RTCIceCandidateInit[]>([])
+  // The two ends of the handshake race, so each half is remembered rather than assumed:
+  // `peerReady` may arrive before local media has finished starting, and the peer
+  // connection may exist before the callee has accepted.
+  const peerReadyRef = useRef(false)
+  const offerSentRef = useRef(false)
 
-  const [status, setStatus] = useState<'preparing' | 'ringing' | 'connected' | 'ended'>('preparing')
+  const [status, setStatus] = useState<'preparing' | 'ringing' | 'connected' | 'unanswered' | 'ended'>('preparing')
   const [micOn, setMicOn] = useState(true)
   const [cameraOn, setCameraOn] = useState(true)
   const [elapsed, setElapsed] = useState(0)
   const [error, setError] = useState<string | null>(null)
   const [remoteActive, setRemoteActive] = useState(false)
+
+  /**
+   * Gives up on a call nobody picks up.
+   *
+   * Only the caller counts: it is the one that knows when ringing began, and its
+   * EndCall tells the other end, so a single timer settles both. Cancelled the moment
+   * the connection comes up, and never started once it has.
+   */
+  useEffect(() => {
+    if (role !== 'caller') return
+    if (status !== 'preparing' && status !== 'ringing') return
+
+    const timer = window.setTimeout(() => {
+      setStatus('unanswered')
+      void connection.invoke('MissedCall', threadId, 'noanswer').catch(() => undefined)
+      void connection.invoke('EndCall', threadId).catch(() => undefined)
+      // Left on screen briefly: closing the instant it gives up looks like a crash.
+      window.setTimeout(onClose, 1600)
+    }, ringSeconds * 1000)
+
+    return () => window.clearTimeout(timer)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [role, status, ringSeconds, threadId])
 
   // Call timer, started once the peer connection reports connected.
   useEffect(() => {
@@ -50,6 +87,20 @@ export function CallOverlay({
     const timer = setInterval(() => setElapsed((s) => s + 1), 1000)
     return () => clearInterval(timer)
   }, [status])
+
+  /**
+   * Creates and sends the offer, once. Guarded because 'ready' can arrive more than
+   * once - a callee who reconnects mid-handshake re-announces itself - and a second
+   * offer on a connection that has already negotiated would tear down the first.
+   */
+  const sendOffer = async (pc: RTCPeerConnection) => {
+    if (offerSentRef.current) return
+    offerSentRef.current = true
+
+    const offer = await pc.createOffer()
+    await pc.setLocalDescription(offer)
+    await connection.invoke('SendSignal', threadId, encodeSignal({ type: 'offer', sdp: offer }))
+  }
 
   useEffect(() => {
     let cancelled = false
@@ -65,6 +116,14 @@ export function CallOverlay({
         localStreamRef.current = stream
         if (localVideoRef.current) localVideoRef.current.srcObject = stream
 
+        // Asked for before the connection is built: ICE servers cannot be added once
+        // it exists, so arriving late would mean a call with no relay available.
+        const rtcConfig = await getRtcConfig()
+        if (cancelled) {
+          stopStream(stream)
+          return
+        }
+
         const pc = createPeerConnection(stream, {
           onIceCandidate: (candidate) => {
             void connection.invoke('SendSignal', threadId, encodeSignal({ type: 'ice', candidate }))
@@ -77,16 +136,18 @@ export function CallOverlay({
             if (state === 'connected') setStatus('connected')
             if (state === 'failed' || state === 'closed') setStatus('ended')
           },
-        })
+        }, rtcConfig)
         pcRef.current = pc
 
+        setStatus('ringing')
+
         if (role === 'caller') {
-          setStatus('ringing')
-          const offer = await pc.createOffer()
-          await pc.setLocalDescription(offer)
-          await connection.invoke('SendSignal', threadId, encodeSignal({ type: 'offer', sdp: offer }))
+          // Only if the callee already announced itself while media was starting;
+          // otherwise the 'ready' handler below does this.
+          if (peerReadyRef.current) await sendOffer(pc)
         } else {
-          setStatus('ringing')
+          // Tell the caller there is now something at this end to answer with.
+          await connection.invoke('SendSignal', threadId, encodeSignal({ type: 'ready' }))
         }
       } catch {
         if (!cancelled) setError('Camera or microphone access was declined.')
@@ -119,11 +180,24 @@ export function CallOverlay({
 
   useHubEvent<[string, string, string]>(connection, 'SignalReceived', (incomingThreadId, _from, raw) => {
     if (incomingThreadId !== threadId) return
-    const pc = pcRef.current
-    if (!pc) return
 
     const signal = decodeSignal(raw)
     if (!signal) return
+
+    const pc = pcRef.current
+
+    // Recorded before the peer connection is checked for, not after. The callee can
+    // answer while the caller is still waiting on a camera permission prompt, and
+    // dropping this because the connection does not exist yet is the very deadlock
+    // the signal was added to prevent - setup() reads the flag when it gets there.
+    if (signal.type === 'ready') {
+      peerReadyRef.current = true
+      // Only the caller offers. A callee hearing this would be answering itself.
+      if (role === 'caller' && pc) void sendOffer(pc)
+      return
+    }
+
+    if (!pc) return
 
     void (async () => {
       if (signal.type === 'offer') {
@@ -197,11 +271,13 @@ export function CallOverlay({
               {error ??
                 (status === 'preparing'
                   ? 'Starting your camera…'
-                  : status === 'ended'
-                    ? 'Call ended'
-                    : role === 'caller'
-                      ? 'Ringing…'
-                      : 'Connecting…')}
+                  : status === 'unanswered'
+                    ? `${peerName} did not answer`
+                    : status === 'ended'
+                      ? 'Call ended'
+                      : role === 'caller'
+                        ? 'Ringing…'
+                        : 'Connecting…')}
             </p>
           </div>
         )}

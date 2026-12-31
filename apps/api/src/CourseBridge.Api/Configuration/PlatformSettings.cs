@@ -47,12 +47,19 @@ public static class SettingKeys
     // Learning
     public const string LessonCompletionPercent = "learning.lesson_completion_percent";
 
+    public const string TranscriptionEnabled = "transcription.enabled";
+    public const string TranscriptionMaxMinutes = "transcription.max_minutes_per_video";
+
     // Live classes
+    public const string CallRingTimeoutSeconds = "calls.ring_timeout_seconds";
+
     public const string LiveClassIdleGraceMinutes = "live.idle_grace_minutes";
     public const string LiveClassHardStopMinutes = "live.hard_stop_minutes";
 
     // Money
     public const string PlatformCommissionPercent = "billing.commission_percent";
+    public const string PlatformCommissionCap = "billing.commission_cap";
+    public const string PlatformOrderFee = "billing.order_fee";
 
     // Moderation
     public const string RequireReviewOnEdit = "moderation.require_review_on_edit";
@@ -94,6 +101,23 @@ public static class SettingCatalogue
 
         new(SettingKeys.LessonCompletionPercent, "Learning", "Lesson completion threshold",
             "How much of a lesson counts as finished.", SettingKind.Percent, 95, 50, 100, "%"),
+
+        // Off by default. Transcription is a metered third-party call made on a creator's
+        // upload, so it should be switched on deliberately rather than inherited.
+        new(SettingKeys.TranscriptionEnabled, "Captions", "Generate captions automatically",
+            "Send uploaded lesson videos for speech recognition and attach the result as "
+            + "captions. A track a creator uploaded by hand is never replaced. Turn this off "
+            + "to rely on manual .vtt uploads only.",
+            SettingKind.Toggle, 0, 0, 1),
+        new(SettingKeys.TranscriptionMaxMinutes, "Captions", "Longest video to transcribe",
+            "Videos above this are left for a manual track. A ceiling on what one upload "
+            + "can spend.",
+            SettingKind.Minutes, 90, 1, 600, "min", SettingKeys.TranscriptionEnabled),
+
+        new(SettingKeys.CallRingTimeoutSeconds, "Calls", "Ring for",
+            "How long an unanswered call keeps ringing before it gives up. Both ends stop "
+            + "at the same moment, so nobody is left with a phone ringing at an empty desk.",
+            SettingKind.Integer, 45, 10, 180, "sec"),
 
         new(SettingKeys.LiveClassIdleGraceMinutes, "Online classes", "Idle grace period",
             "How long an empty class may run past its end before it closes.",
@@ -143,6 +167,19 @@ public static class SettingCatalogue
         new(SettingKeys.PlatformCommissionPercent, "Money", "Platform commission",
             "Share of each paid enrolment the platform keeps; the rest is credited to the creator.",
             SettingKind.Percent, 15, 0, 90, "%"),
+
+        new(SettingKeys.PlatformCommissionCap, "Money", "Commission cap",
+            "Most the percentage may come to on a single enrolment, before the flat fee. "
+            + "The platform's cost per sale does not grow with the price, so without this an "
+            + "expensive course pays far more than it costs to carry. 0 means no ceiling.",
+            SettingKind.Decimal, 0, 0, 100000, "EUR"),
+
+        new(SettingKeys.PlatformOrderFee, "Money", "Flat fee per enrolment",
+            "Charged on top of the percentage for every paid enrolment, covering the fixed "
+            + "cost of a sale. Never charged on a free or fully discounted enrolment. Note it "
+            + "is regressive: it is a far larger share of a cheap course than a dear one. "
+            + "0 means none.",
+            SettingKind.Decimal, 0, 0, 1000, "EUR"),
 
         new(SettingKeys.FreeStudentEnrolmentLimit, "Free plan limits", "Enrolments on Free",
             "Courses a Free student may be enrolled in at once. 0 means unlimited.",
