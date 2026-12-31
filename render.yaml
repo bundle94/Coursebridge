@@ -68,6 +68,13 @@ services:
       - key: Stripe__ReturnBaseUrl    # the static site's URL
         sync: false
 
+      # ---- Deepgram, for automatic captions ----
+      # Optional. Left empty the feature simply stays off - uploads still work, they just
+      # arrive without generated captions, and the admin Captions toggle has nothing to
+      # switch on. Supply a key to enable it.
+      - key: Transcription__ApiKey
+        sync: false
+
       # ---- Mail ----
       - key: Smtp__Host
         sync: false

@@ -33,7 +33,7 @@ if (string.IsNullOrWhiteSpace(jwt.Signingkey) || jwt.Signingkey.Length < 32)
 
 // ---------------------------------------------------------------- data
 builder.Services.AddDbContext<CourseBridgeDbContext>(options =>
-    options.UseNpgsql(builder.Configuration.GetConnectionString("Postgres")));
+    options.UseNpgsql(Postgres.Normalise(builder.Configuration.GetConnectionString("Postgres"))));
 
 // ---------------------------------------------------------------- services
 builder.Services.AddScoped<IPasswordHasher, BCryptPasswordHasher>();
