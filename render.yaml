@@ -76,6 +76,13 @@ services:
         sync: false
 
       # ---- Mail ----
+      # Without Enabled the app wires the logging sender instead, which writes every
+      # message to the log and sends nothing - silently, with no error to chase.
+      - key: Smtp__Enabled
+        value: "true"
+      # Resend: smtp.resend.com / 587 / username is the literal word "resend" / the
+      # password is an API key. FromAddress must be on a domain verified in Resend -
+      # the appsettings default is a domain you do not own and will be rejected.
       - key: Smtp__Host
         sync: false
       - key: Smtp__Port
@@ -83,6 +90,8 @@ services:
       - key: Smtp__Username
         sync: false
       - key: Smtp__Password
+        sync: false
+      - key: Smtp__FromAddress
         sync: false
 
   # ---- Web -------------------------------------------------------------------

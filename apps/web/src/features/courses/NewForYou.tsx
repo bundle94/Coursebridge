@@ -16,13 +16,16 @@ import type { CourseRecommendation } from '../../lib/types'
  * nothing scores everything equally, so the list is simply the newest first - which is
  * why this renders the same either way and says nothing about why a row is here.
  */
+/** Enough to suggest something without turning the dashboard into a catalogue. */
+const ROWS = 5
+
 export function NewForYou() {
   const [rows, setRows] = useState<CourseRecommendation[] | null>(null)
 
   useEffect(() => {
     let current = true
     void coursesApi
-      .forYou(10)
+      .forYou(ROWS)
       .then((result) => current && setRows(result))
       .catch(() => current && setRows([]))
     return () => {

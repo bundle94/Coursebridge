@@ -169,9 +169,13 @@ export function OverviewPage() {
       */}
       <div className="grid gap-2 lg:grid-cols-[1fr_340px] xl:grid-cols-[1fr_380px]">
         <div className="min-w-0 space-y-3">
-          {/* Where the time has been going. Nothing to plot before the first enrolment,
-              and nothing to say about whether there will be until the enrolments land. */}
-          {loading ? <CardSkeleton bodyHeight="h-[260px]" /> : enrolled.length > 0 && <WatchTrend />}
+          {/*
+            Rendered before the first enrolment too, not only after. The card handles an
+            empty range itself - "Nothing watched in this period yet" inside a real chart
+            frame - and showing it from day one means the dashboard keeps the shape it
+            will always have, rather than assembling itself as data arrives.
+          */}
+          {loading ? <CardSkeleton bodyHeight="h-[260px]" /> : <WatchTrend />}
 
           <NewForYou />
 

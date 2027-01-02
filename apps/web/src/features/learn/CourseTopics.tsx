@@ -48,12 +48,16 @@ export function CourseTopics({ enrolled }: { enrolled: EnrolledCourse[] }) {
     return result
   }, [enrolled])
 
-  // One topic is not a breakdown; a ring of a single colour says nothing a sentence cannot.
-  if (slices.length < 1) return null
-
   return (
     <div className="card p-5">
       <h3 className="mb-4 font-display text-[15px] font-semibold text-ink">Course categories</h3>
+
+      {/*
+        Rendered before the first enrolment too. DonutChart draws its track whatever it is
+        given - "an empty or partial ring still reads as a ring" - so the rail keeps the
+        shape it will always have instead of assembling itself as data arrives. The line
+        below says why the ring is empty, which the ring alone cannot.
+      */}
       <DonutChart
         slices={slices}
         size={140}
@@ -61,6 +65,12 @@ export function CourseTopics({ enrolled }: { enrolled: EnrolledCourse[] }) {
         centreLabel={enrolled.length === 1 ? 'Total course' : 'Total courses'}
         stacked
       />
+
+      {slices.length === 0 && (
+        <p className="mt-4 text-center text-[12.5px] leading-relaxed text-ink-faint">
+          Your topics appear here once you enrol in something.
+        </p>
+      )}
     </div>
   )
 }
